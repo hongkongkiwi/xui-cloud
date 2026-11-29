@@ -108,7 +108,7 @@ async fn handle(
         serde_json::from_slice::<Value>(&body).ok()
     };
 
-    let ctx = Ctx::new(&state.store, &state.transport, &state.secret);
+    let ctx = Ctx::new(&state.store, &state.transport, &state.secret, 0);
     let resp = dispatch(
         &ctx,
         ApiRequest {

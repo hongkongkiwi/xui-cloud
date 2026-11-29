@@ -108,7 +108,7 @@ async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
         None
     };
 
-    let ctx = Ctx::new(&store, &transport, &secret);
+    let ctx = Ctx::new(&store, &transport, &secret, 0);
     let resp = dispatch(
         &ctx,
         ApiRequest {
@@ -164,7 +164,7 @@ async fn scheduled(_e: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
         .var("SESSION_SECRET")
         .map(|v| v.to_string())
         .unwrap_or_default();
-    let ctx = Ctx::new(&store, &transport, &secret);
+    let ctx = Ctx::new(&store, &transport, &secret, 0);
     match xui_core::routes::heartbeat_all(&ctx).await {
         Ok(results) => {
             for (name, res) in results {

@@ -18,14 +18,17 @@ pub struct Ctx<'a, S: Store, T: HttpTransport> {
     pub store: &'a S,
     pub transport: &'a T,
     pub session_secret: &'a str,
+    /// Tenant resolved once per request by the edge. Handlers must never guess.
+    pub tenant_id: i64,
 }
 
 impl<'a, S: Store, T: HttpTransport> Ctx<'a, S, T> {
-    pub fn new(store: &'a S, transport: &'a T, session_secret: &'a str) -> Self {
+    pub fn new(store: &'a S, transport: &'a T, session_secret: &'a str, tenant_id: i64) -> Self {
         Self {
             store,
             transport,
             session_secret,
+            tenant_id,
         }
     }
 }

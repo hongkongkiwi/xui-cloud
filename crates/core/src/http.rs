@@ -82,8 +82,9 @@ pub async fn dispatch<S: Store, T: HttpTransport>(
         return ApiResponse::from(ApiError::Unauthorized);
     }
     let tenant_id = req.tenant_id.unwrap_or(0);
+    let scoped = crate::routes::Ctx::new(ctx.store, ctx.transport, ctx.session_secret, tenant_id);
 
-    let result = route(ctx, req, tenant_id).await;
+    let result = route(&scoped, req, tenant_id).await;
     match result {
         Ok(v) => {
             if let Some(msg) = v.get("__msg").and_then(|m| m.as_str()) {
