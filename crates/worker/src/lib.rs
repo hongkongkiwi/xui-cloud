@@ -1,36 +1,22 @@
+//! Cloudflare Workers adapter: D1 store, fetch transport, HTTP edge.
+//!
+//! This deployment is panel-only by construction: it has no co-located core,
+//! so it always requires at least one reachable node.
+
 mod error;
 mod store;
 
+use serde_json::Value;
 use worker::*;
+use xui_core::auth::Session;
 use xui_core::error::ApiError;
-use xui_core::models::Node;
+use xui_core::http::{dispatch, ApiRequest, ApiResponse};
+use xui_core::routes::Ctx;
+use xui_core::security;
 use xui_core::store::Store;
-use xui_core::transport::{HttpTransport, NodeClient};
+use xui_core::transport::HttpTransport;
 
 pub use store::D1Store;
-
-#[event(fetch)]
-async fn fetch(_req: Request, env: Env, _ctx: Context) -> Result<Response> {
-    let db = env.d1("DB")?;
-    let store = D1Store::new(db);
-    let nodes = store.nodes().await.map_err(|e| Error::RustError(e.to_string()))?;
-    Response::from_json(&serde_json::json!({ "ok": true, "nodes": nodes.len() }))
-}
-
-#[event(scheduled)]
-async fn scheduled(_e: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
-    let Ok(db) = env.d1("DB") else { return };
-    let store = D1Store::new(db);
-    let Ok(nodes) = store.nodes().await else { return };
-    let transport = FetchTransport;
-    for n in nodes.iter().filter(|n| n.enable) {
-        let client = NodeClient::new(n, &transport);
-        match client.status().await {
-            Ok((patch, _)) => { let _ = store.node_apply_heartbeat(n.id, &patch).await; }
-            Err(e) => { let _ = store.node_mark_offline(n.id, &e.to_string()).await; }
-        }
-    }
-}
 
 /// Cloudflare `fetch` implementation of the node transport.
 pub struct FetchTransport;
@@ -56,7 +42,9 @@ impl HttpTransport for FetchTransport {
         let mut headers = Headers::new();
         headers.set("Content-Type", "application/json").map_err(error::map)?;
         if let Some(t) = bearer {
-            headers.set("Authorization", &format!("Bearer {t}")).map_err(error::map)?;
+            headers
+                .set("Authorization", &format!("Bearer {t}"))
+                .map_err(error::map)?;
         }
         init.with_headers(headers);
         if let Some(b) = body {
@@ -66,8 +54,172 @@ impl HttpTransport for FetchTransport {
         }
         let req = Request::new_with_init(url, &init).map_err(error::map)?;
         let mut resp = Fetch::Request(req).send().await.map_err(error::map)?;
+        let status = resp.status_code();
+        let bytes = resp.bytes().await.map_err(error::map)?;
         let _ = timeout_ms;
-        let body = resp.bytes().await.map_err(error::map)?;
-        Ok((resp.status_code(), body))
+        Ok((status, bytes))
     }
+}
+
+#[event(fetch)]
+async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
+    let db = match env.d1("DB") {
+        Ok(db) => db,
+        Err(e) => return error_response(ApiError::storage(e.to_string())),
+    };
+    let store = D1Store::new(db);
+    let transport = FetchTransport;
+    let secret = env
+        .var("SESSION_SECRET")
+        .map(|v| v.to_string())
+        .unwrap_or_default();
+    if secret.is_empty() {
+        return error_response(ApiError::storage("SESSION_SECRET is not configured"));
+    }
+
+    let route = route_of(&req);
+    let method = req.method().to_string();
+
+    if method == "POST" {
+        let limit = security::body_limit(&route);
+        if let Ok(Some(len)) = req.headers().get("Content-Length") {
+            if let Ok(n) = len.parse::<usize>() {
+                if n > limit {
+                    return error_response(ApiError::bad_request("request body too large"));
+                }
+            }
+        }
+    }
+
+    let session = session_from(&req, &secret);
+    let tenant_id = match session.as_ref().map(|s| s.tenant_id) {
+        Some(t) => Some(t),
+        None => bearer_tenant(&store, &req).await,
+    };
+
+    let body = if method == "POST" {
+        let text = req.text().await.unwrap_or_default();
+        if text.is_empty() {
+            None
+        } else {
+            serde_json::from_str::<Value>(&text).ok()
+        }
+    } else {
+        None
+    };
+
+    let ctx = Ctx::new(&store, &transport, &secret);
+    let resp = dispatch(
+        &ctx,
+        ApiRequest {
+            method,
+            route: route.clone(),
+            body,
+            session,
+            tenant_id,
+        },
+    )
+    .await;
+
+    let mut out = Response::from_json(&resp.body)?;
+    for (k, v) in security::SECURITY_HEADERS {
+        let _ = out.headers_mut().set(k, v);
+    }
+    if route == "login" {
+        if let Some(token) = resp
+            .body
+            .get("obj")
+            .and_then(|o| o.get("token"))
+            .and_then(|t| t.as_str())
+        {
+            let _ = out.headers_mut().append(
+                "Set-Cookie",
+                &session_cookie(token),
+            );
+        }
+    }
+    if route == "logout" {
+        let _ = out
+            .headers_mut()
+            .append("Set-Cookie", &session_cookie(""));
+    }
+    Ok(out)
+}
+
+/// HttpOnly, Secure session cookie carrying the signed token.
+pub fn session_cookie(token: &str) -> String {
+    if token.is_empty() {
+        "xui_cloud_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0".to_string()
+    } else {
+        format!("xui_cloud_session={token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=28800")
+    }
+}
+
+#[event(scheduled)]
+async fn scheduled(_e: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
+    let Ok(db) = env.d1("DB") else { return };
+    let store = D1Store::new(db);
+    let transport = FetchTransport;
+    let secret = env
+        .var("SESSION_SECRET")
+        .map(|v| v.to_string())
+        .unwrap_or_default();
+    let ctx = Ctx::new(&store, &transport, &secret);
+    match xui_core::routes::heartbeat_all(&ctx).await {
+        Ok(results) => {
+            for (name, res) in results {
+                if let Err(e) = res {
+                    console_log!("heartbeat {name}: {e}");
+                }
+            }
+        }
+        Err(e) => console_log!("heartbeat cycle failed: {e}"),
+    }
+}
+
+/// Resolve the API route by stripping the compatibility prefix.
+fn route_of(req: &Request) -> String {
+    let path = req.path();
+    let path = path.trim_start_matches('/');
+    let path = path
+        .strip_prefix("panel/api/")
+        .or_else(|| path.strip_prefix("api/"))
+        .unwrap_or(path);
+    path.trim_end_matches('/').to_string()
+}
+
+fn session_from(req: &Request, secret: &str) -> Option<Session> {
+    let cookie = req.headers().get("Cookie").ok().flatten()?;
+    let token = cookie
+        .split(';')
+        .filter_map(|p| p.trim().split_once('='))
+        .find(|(k, _)| *k == "xui_cloud_session")
+        .map(|(_, v)| v)?;
+    xui_core::auth::verify(secret, token)
+}
+
+/// Resolve a tenant from a hashed API key presented as a bearer token.
+async fn bearer_tenant(store: &D1Store, req: &Request) -> Option<i64> {
+    let header = req.headers().get("Authorization").ok().flatten()?;
+    let token = header.trim_start_matches("Bearer ").trim();
+    if token.is_empty() {
+        return None;
+    }
+    let hash = security::key_hash(token);
+    match store.api_key_resolve(&hash).await {
+        Ok(Some(k)) if k.enabled => {
+            let _ = store.api_key_touch(k.id, xui_core::auth::now_secs()).await;
+            Some(k.tenant_id)
+        }
+        _ => None,
+    }
+}
+
+fn error_response(err: ApiError) -> Result<Response> {
+    let r: ApiResponse = err.into();
+    let mut out = Response::from_json(&r.body)?;
+    for (k, v) in security::SECURITY_HEADERS {
+        let _ = out.headers_mut().set(k, v);
+    }
+    Ok(out)
 }

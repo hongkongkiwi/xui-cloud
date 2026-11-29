@@ -1,0 +1,15 @@
+services:
+  panel:
+    build: .
+    ports:
+      - "2053:2053"
+    environment:
+      # Required: at least 16 characters. Rotate it like any signing key.
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
+      XUI_NODE_TIMEOUT_MS: "10000"
+    volumes:
+      - xui-data:/data
+    restart: unless-stopped
+
+volumes:
+  xui-data:
