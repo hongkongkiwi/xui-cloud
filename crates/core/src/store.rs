@@ -212,6 +212,32 @@ pub trait Store: Send + Sync {
         url: &str,
     ) -> Result<i64, ApiError>;
 
+    // --- provisioning, dynamic lifecycle, routing ---
+    async fn provisions(&self, tenant_id: i64) -> Result<Vec<NodeProvision>, ApiError>;
+    async fn provision_for(&self, tenant_id: i64, node_id: i64) -> Result<Option<NodeProvision>, ApiError>;
+    async fn provision_put(&self, p: &NodeProvision) -> Result<i64, ApiError>;
+    async fn provision_patch(
+        &self,
+        tenant_id: i64,
+        node_id: i64,
+        state: &str,
+        instance_id: &str,
+        last_active: i64,
+        last_scale: i64,
+        spent_cents: i64,
+        last_error: &str,
+    ) -> Result<(), ApiError>;
+    /// Dynamic provisions due for a lifecycle decision, across all tenants.
+    async fn dynamic_provisions_due(&self) -> Result<Vec<NodeProvision>, ApiError>;
+
+    async fn outbound_proxies(&self, tenant_id: i64) -> Result<Vec<OutboundProxy>, ApiError>;
+    async fn outbound_proxy_put(&self, p: &OutboundProxy) -> Result<i64, ApiError>;
+    async fn outbound_proxy_delete(&self, tenant_id: i64, id: i64) -> Result<(), ApiError>;
+
+    async fn routing_rules_for(&self, tenant_id: i64, node_id: i64) -> Result<Vec<RoutingRule>, ApiError>;
+    async fn routing_rule_put(&self, r: &RoutingRule) -> Result<i64, ApiError>;
+    async fn routing_rule_delete(&self, tenant_id: i64, id: i64) -> Result<(), ApiError>;
+
     // --- api keys ---
     async fn api_keys(&self, tenant_id: i64) -> Result<Vec<ApiKey>, ApiError>;
     async fn api_key_create(&self, key: &ApiKey, hash: &str) -> Result<i64, ApiError>;

@@ -302,6 +302,16 @@ async fn route<S: Store, T: HttpTransport>(
             crate::handlers::node_proxy::handle(ctx, r, m, Some(&body)).await
         }
 
+        // provisioning and dynamic nodes
+        (r, m) if r.starts_with("provisions") || r == "providers" => {
+            crate::handlers::provisions::handle(ctx, r, m, Some(&body)).await
+        }
+
+        // outbound egress and routing rules
+        (r, m) if r.starts_with("outbounds") || r.starts_with("routing") => {
+            crate::handlers::routing::handle(ctx, r, m, Some(&body)).await
+        }
+
         // reality watchers and sub balancers
         (r, m) if r.starts_with("reality/") || r == "reality/test" || r.starts_with("subBalancers") => {
             crate::handlers::reality::handle(ctx, r, m, Some(&body)).await

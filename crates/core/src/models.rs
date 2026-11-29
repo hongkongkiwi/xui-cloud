@@ -360,3 +360,95 @@ pub struct ClientExternalLink {
     pub remark: String,
     pub url: String,
 }
+
+/// How a node comes into being.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NodeMode {
+    /// Provisioned by an operator and always available.
+    Static,
+    /// Spun up on demand and released when idle.
+    Dynamic,
+}
+
+impl NodeMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            NodeMode::Static => "static",
+            NodeMode::Dynamic => "dynamic",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        if raw.eq_ignore_ascii_case("dynamic") {
+            NodeMode::Dynamic
+        } else {
+            NodeMode::Static
+        }
+    }
+}
+
+/// Provisioner-side lifecycle state for one node.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeProvision {
+    pub id: i64,
+    pub tenant_id: i64,
+    pub node_id: Option<i64>,
+    pub provider: String,
+    pub mode: String,
+    pub template: String,
+    pub region: String,
+    pub instance_id: String,
+    pub state: String,
+    pub last_active: i64,
+    pub last_scale: i64,
+    pub idle_seconds: i64,
+    pub max_runtime_seconds: i64,
+    pub monthly_budget_cents: i64,
+    pub spent_cents: i64,
+    pub last_error: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// An outbound transport traffic can leave through.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutboundProxy {
+    pub id: i64,
+    pub tenant_id: i64,
+    pub name: String,
+    /// `direct`, `interface`, `http`, `https`, `socks5`, `socks5h`, `wireguard`.
+    pub kind: String,
+    pub address: String,
+    pub port: i64,
+    pub username: String,
+    #[serde(skip_serializing)]
+    pub password: String,
+    pub settings: String,
+    pub enable: bool,
+    pub created_at: i64,
+}
+
+/// Priority-ordered egress for traffic matching one rule.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutingRule {
+    pub id: i64,
+    pub tenant_id: i64,
+    pub node_id: Option<i64>,
+    pub name: String,
+    pub priority: i64,
+    /// `all`, `inboundTag`, `domain`, `ip`, `clientEmail`.
+    pub match_kind: String,
+    pub match_value: String,
+    pub inbound_tags: Vec<String>,
+    /// Outbound proxy names, best first. Empty means `direct`.
+    pub targets: Vec<String>,
+    /// `failover`, `roundRobin`, `leastPing`, `random`.
+    pub strategy: String,
+    pub enable: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
+}

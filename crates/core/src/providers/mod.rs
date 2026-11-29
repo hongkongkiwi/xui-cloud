@@ -1,0 +1,133 @@
+//! Provider abstraction for on-demand nodes.
+//!
+//! A *provider* turns budget into a machine that can run an Xray node. The
+//! panel only needs four verbs from it, so a new provider is one small struct:
+//!
+//! - `create`  — provision a machine, return its provider-side id
+//! - `start` / `stop` — running vs not running (stop must release the bill)
+//! - `destroy` — delete it
+//! - `state`   — what the provider currently thinks
+//!
+//! Providers are intentionally **not** modelled as "VPS with a public IP".
+//! MicroVM providers (InstaBox, E2B, Modal) give a machine outbound egress and
+//! a private address; that is exactly what an egress node needs, and it is why
+//! routing rules target `direct`/`interface` rather than a public listener.
+
+use async_trait::async_trait;
+use serde_json::Value;
+
+use crate::error::ApiError;
+
+/// A machine as a provider reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InstanceState {
+    Creating,
+    Running,
+    Stopped,
+    Paused,
+    Failed,
+    NotFound,
+}
+
+impl InstanceState {
+    /// Whether this state bills compute and could carry traffic.
+    pub fn is_running(self) -> bool {
+        matches!(self, InstanceState::Running)
+    }
+
+    /// Whether the provisioner holds resources for it.
+    pub fn exists(self) -> bool {
+        !matches!(self, InstanceState::NotFound | InstanceState::Failed)
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            InstanceState::Creating => "creating",
+            InstanceState::Running => "running",
+            InstanceState::Stopped => "stopped",
+            InstanceState::Paused => "paused",
+            InstanceState::Failed => "failed",
+            InstanceState::NotFound => "missing",
+        }
+    }
+}
+
+/// A provider-side machine description.
+#[derive(Debug, Clone)]
+pub struct Instance {
+    pub id: String,
+    pub state: InstanceState,
+    /// Public address, when the provider gives one (usually empty for microVMs).
+    pub address: String,
+    pub cpu: f64,
+    pub mem_pct: f64,
+    /// Everything else the provider returned, kept for diagnostics.
+    pub raw: Value,
+}
+
+/// Credentials for one provider, per tenant.
+#[derive(Debug, Clone)]
+pub struct ProviderCredentials {
+    pub api_key: String,
+    pub base_url: String,
+    /// Provider workspace/org to create inside, when supported.
+    pub workspace: String,
+}
+
+#[async_trait]
+pub trait NodeProvider: Send + Sync {
+    /// Stable provider id, matching `node_provisions.provider`.
+    fn name(&self) -> &'static str;
+
+    /// Providers whose machines are microVMs reach the network only outbound.
+    fn is_microvm(&self) -> bool {
+        false
+    }
+
+    async fn create(
+        &self,
+        creds: &ProviderCredentials,
+        template: &str,
+        name: &str,
+    ) -> Result<Instance, ApiError>;
+
+    async fn start(&self, creds: &ProviderCredentials, id: &str) -> Result<(), ApiError>;
+    async fn stop(&self, creds: &ProviderCredentials, id: &str) -> Result<(), ApiError>;
+    async fn destroy(&self, creds: &ProviderCredentials, id: &str) -> Result<(), ApiError>;
+    async fn instance(&self, creds: &ProviderCredentials, id: &str) -> Result<Instance, ApiError>;
+}
+
+/// Resolve a provider by name.
+pub fn provider_by_name(name: &str) -> Option<&'static dyn NodeProvider> {
+    match name {
+        "instabox" => Some(&instabox::InstaBox),
+        _ => None,
+    }
+}
+
+/// Providers this build can drive.
+pub fn known_providers() -> Vec<&'static str> {
+    vec!["instabox"]
+}
+
+pub mod instabox;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn state_semantics() {
+        assert!(InstanceState::Running.is_running());
+        assert!(!InstanceState::Paused.is_running());
+        assert!(!InstanceState::NotFound.exists());
+        assert!(!InstanceState::Failed.exists());
+        assert!(InstanceState::Stopped.exists());
+    }
+
+    #[test]
+    fn resolve_provider() {
+        assert!(provider_by_name("instabox").is_some());
+        assert!(provider_by_name("no-such-provider").is_none());
+    }
+}

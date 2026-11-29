@@ -29,6 +29,40 @@ pub trait HttpTransport: Send + Sync {
         body: Option<&[u8]>,
         timeout_ms: u64,
     ) -> Result<(u16, Vec<u8>), ApiError>;
+
+    /// Call a provisioning provider's API.
+    ///
+    /// Takes `X-API-Key` auth and the optional `Idempotency-Key` a provider
+    /// such as InstaBox requires on lifecycle writes. Default implementation
+    /// refuses, so a transport must opt in explicitly.
+    async fn provider_request(
+        &self,
+        _method: &str,
+        _url: &str,
+        _api_key: &str,
+        _idempotency: Option<&str>,
+        _body: Option<&[u8]>,
+        _timeout_ms: u64,
+    ) -> Result<(u16, Vec<u8>), ApiError> {
+        Err(ApiError::storage(
+            "this transport cannot call provisioning providers",
+        ))
+    }
+
+    /// Provider call that carries `X-Confirm-Delete`, which deletes require.
+    async fn provider_request_confirmed(
+        &self,
+        _method: &str,
+        _url: &str,
+        _api_key: &str,
+        _confirm: Option<&str>,
+        _idempotency: Option<&str>,
+        _timeout_ms: u64,
+    ) -> Result<(u16, Vec<u8>), ApiError> {
+        Err(ApiError::storage(
+            "this transport cannot call provisioning providers",
+        ))
+    }
 }
 
 

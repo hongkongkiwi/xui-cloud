@@ -67,7 +67,36 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         secret: cfg.session_secret.clone(),
     });
 
-    let app = Router::new().fallback(any(handle)).with_state(state);
+    let app = Router::new().fallback(any(handle)).with_state(state.clone());
+
+    // Reconcile dynamic nodes on an interval, alongside the panel's own work.
+    let scheduler = state.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+        loop {
+            tick.tick().await;
+            let ctx = Ctx::new(
+                &scheduler.store,
+                &scheduler.transport,
+                &scheduler.secret,
+                0,
+            );
+            match xui_core::handlers::provisions::reconcile_all(&ctx).await {
+                Ok(actions) => {
+                    for (node, reason) in actions {
+                        if reason != "wanted" {
+                            tracing::info!("lifecycle node={node}: {reason}");
+                        }
+                    }
+                }
+                Err(e) => tracing::warn!("lifecycle cycle failed: {e}"),
+            }
+            match xui_core::routes::heartbeat_all(&ctx).await {
+                Ok(_) => {}
+                Err(e) => tracing::warn!("heartbeat cycle failed: {e}"),
+            }
+        }
+    });
 
     let listener = tokio::net::TcpListener::bind(&cfg.bind).await?;
     tracing::info!("xui-server listening on {}", cfg.bind);

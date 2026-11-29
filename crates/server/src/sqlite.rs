@@ -210,6 +210,63 @@ fn group_of(r: &SqliteRow) -> ClientGroup {
     }
 }
 
+fn provision_of(r: &SqliteRow) -> NodeProvision {
+    NodeProvision {
+        id: i64c(r, "id"),
+        tenant_id: i64c(r, "tenant_id"),
+        node_id: i64n(r, "node_id"),
+        provider: sc(r, "provider"),
+        mode: sc(r, "mode"),
+        template: sc(r, "template"),
+        region: sc(r, "region"),
+        instance_id: sc(r, "instance_id"),
+        state: sc(r, "state"),
+        last_active: i64c(r, "last_active"),
+        last_scale: i64c(r, "last_scale"),
+        idle_seconds: i64c(r, "idle_seconds"),
+        max_runtime_seconds: i64c(r, "max_runtime_seconds"),
+        monthly_budget_cents: i64c(r, "monthly_budget_cents"),
+        spent_cents: i64c(r, "spent_cents"),
+        last_error: sc(r, "last_error"),
+        created_at: i64c(r, "created_at"),
+        updated_at: i64c(r, "updated_at"),
+    }
+}
+
+fn outbound_of(r: &SqliteRow) -> OutboundProxy {
+    OutboundProxy {
+        id: i64c(r, "id"),
+        tenant_id: i64c(r, "tenant_id"),
+        name: sc(r, "name"),
+        kind: sc(r, "kind"),
+        address: sc(r, "address"),
+        port: i64c(r, "port"),
+        username: sc(r, "username"),
+        password: sc(r, "password"),
+        settings: sc(r, "settings"),
+        enable: bc(r, "enable"),
+        created_at: i64c(r, "created_at"),
+    }
+}
+
+fn routing_of(r: &SqliteRow) -> RoutingRule {
+    RoutingRule {
+        id: i64c(r, "id"),
+        tenant_id: i64c(r, "tenant_id"),
+        node_id: i64n(r, "node_id"),
+        name: sc(r, "name"),
+        priority: i64c(r, "priority"),
+        match_kind: sc(r, "match_kind"),
+        match_value: sc(r, "match_value"),
+        inbound_tags: serde_json::from_str(&sc(r, "inbound_tags")).unwrap_or_default(),
+        targets: serde_json::from_str(&sc(r, "targets")).unwrap_or_default(),
+        strategy: sc(r, "strategy"),
+        enable: bc(r, "enable"),
+        created_at: i64c(r, "created_at"),
+        updated_at: i64c(r, "updated_at"),
+    }
+}
+
 fn tenant_of(r: &SqliteRow) -> Tenant {
     Tenant {
         id: i64c(r, "id"),
@@ -1498,6 +1555,220 @@ impl Store for SqliteStore {
             .first()
             .map(|r| i64c(r, "id"))
             .unwrap_or(0))
+    }
+
+    async fn provisions(&self, tenant_id: i64) -> Result<Vec<NodeProvision>, ApiError> {
+        Ok(self
+            .rows(&format!("SELECT * FROM node_provisions WHERE tenant_id={tenant_id}"))
+            .await?
+            .iter()
+            .map(provision_of)
+            .collect())
+    }
+
+    async fn provision_for(
+        &self,
+        tenant_id: i64,
+        node_id: i64,
+    ) -> Result<Option<NodeProvision>, ApiError> {
+        Ok(self
+            .rows(&format!(
+                "SELECT * FROM node_provisions WHERE tenant_id={tenant_id} AND node_id={node_id}"
+            ))
+            .await?
+            .first()
+            .map(provision_of))
+    }
+
+    async fn provision_put(&self, p: &NodeProvision) -> Result<i64, ApiError> {
+        let nid = p.node_id.map(|n| n.to_string()).unwrap_or_else(|| "NULL".into());
+        self.exec(&format!(
+            "INSERT INTO node_provisions (tenant_id,node_id,provider,mode,template,region,\
+             instance_id,state,last_active,last_scale,idle_seconds,max_runtime_seconds,\
+             monthly_budget_cents,spent_cents,last_error,created_at,updated_at) \
+             VALUES ({},{} ,'{}','{}','{}','{}','{}','{}',{},{},{},{},{},{} ,'{}',{},{}) \
+             ON CONFLICT(tenant_id,node_id) DO UPDATE SET provider='{}', mode='{}', template='{}', \
+             region='{}', idle_seconds={}, max_runtime_seconds={}, monthly_budget_cents={}, \
+             updated_at={}",
+            p.tenant_id,
+            nid,
+            esc(&p.provider),
+            esc(&p.mode),
+            esc(&p.template),
+            esc(&p.region),
+            esc(&p.instance_id),
+            esc(&p.state),
+            p.last_active,
+            p.last_scale,
+            p.idle_seconds,
+            p.max_runtime_seconds,
+            p.monthly_budget_cents,
+            p.spent_cents,
+            esc(&p.last_error),
+            now(),
+            now(),
+            esc(&p.provider),
+            esc(&p.mode),
+            esc(&p.template),
+            esc(&p.region),
+            p.idle_seconds,
+            p.max_runtime_seconds,
+            p.monthly_budget_cents,
+            now()
+        ))
+        .await?;
+        Ok(self
+            .rows(&format!(
+                "SELECT id FROM node_provisions WHERE tenant_id={} AND node_id={}",
+                p.tenant_id, nid
+            ))
+            .await?
+            .first()
+            .map(|r| i64c(r, "id"))
+            .unwrap_or(0))
+    }
+
+    async fn provision_patch(
+        &self,
+        tenant_id: i64,
+        node_id: i64,
+        state: &str,
+        instance_id: &str,
+        last_active: i64,
+        last_scale: i64,
+        spent_cents: i64,
+        last_error: &str,
+    ) -> Result<(), ApiError> {
+        self.exec(&format!(
+            "UPDATE node_provisions SET state='{}', instance_id='{}', last_active={}, \
+             last_scale={}, spent_cents={}, last_error='{}', updated_at={} \
+             WHERE tenant_id={tenant_id} AND node_id={node_id}",
+            esc(state),
+            esc(instance_id),
+            last_active,
+            last_scale,
+            spent_cents,
+            esc(last_error),
+            now()
+        ))
+        .await
+    }
+
+    async fn dynamic_provisions_due(&self) -> Result<Vec<NodeProvision>, ApiError> {
+        Ok(self
+            .rows(
+                "SELECT * FROM node_provisions WHERE mode='dynamic' AND state<>'disabled'",
+            )
+            .await?
+            .iter()
+            .map(provision_of)
+            .collect())
+    }
+
+    async fn outbound_proxies(&self, tenant_id: i64) -> Result<Vec<OutboundProxy>, ApiError> {
+        Ok(self
+            .rows(&format!(
+                "SELECT * FROM outbound_proxies WHERE tenant_id={tenant_id} ORDER BY name"
+            ))
+            .await?
+            .iter()
+            .map(outbound_of)
+            .collect())
+    }
+
+    async fn outbound_proxy_put(&self, p: &OutboundProxy) -> Result<i64, ApiError> {
+        self.exec(&format!(
+            "INSERT INTO outbound_proxies (tenant_id,name,kind,address,port,username,\
+             password,settings,enable,created_at) VALUES ({},'{}','{}','{}',{},'{}','{}','{}',{},{}) \
+             ON CONFLICT(tenant_id,name) DO UPDATE SET kind='{}', address='{}', port={}, \
+             username='{}', password='{}', settings='{}', enable={}",
+            p.tenant_id,
+            esc(&p.name),
+            esc(&p.kind),
+            esc(&p.address),
+            p.port,
+            esc(&p.username),
+            esc(&p.password),
+            esc(&p.settings),
+            p.enable as i64,
+            now(),
+            esc(&p.kind),
+            esc(&p.address),
+            p.port,
+            esc(&p.username),
+            esc(&p.password),
+            esc(&p.settings),
+            p.enable as i64
+        ))
+        .await?;
+        Ok(self
+            .rows(&format!(
+                "SELECT id FROM outbound_proxies WHERE tenant_id={} AND name='{}'",
+                p.tenant_id,
+                esc(&p.name)
+            ))
+            .await?
+            .first()
+            .map(|r| i64c(r, "id"))
+            .unwrap_or(0))
+    }
+
+    async fn outbound_proxy_delete(&self, tenant_id: i64, id: i64) -> Result<(), ApiError> {
+        self.exec(&format!(
+            "DELETE FROM outbound_proxies WHERE tenant_id={tenant_id} AND id={id}"
+        ))
+        .await
+    }
+
+    async fn routing_rules_for(
+        &self,
+        tenant_id: i64,
+        node_id: i64,
+    ) -> Result<Vec<RoutingRule>, ApiError> {
+        Ok(self
+            .rows(&format!(
+                "SELECT * FROM routing_rules WHERE tenant_id={tenant_id} AND enable=1 \
+                 AND (node_id IS NULL OR node_id={node_id}) ORDER BY priority, id"
+            ))
+            .await?
+            .iter()
+            .map(routing_of)
+            .collect())
+    }
+
+    async fn routing_rule_put(&self, r: &RoutingRule) -> Result<i64, ApiError> {
+        let nid = r.node_id.map(|n| n.to_string()).unwrap_or_else(|| "NULL".into());
+        self.exec(&format!(
+            "INSERT INTO routing_rules (tenant_id,node_id,name,priority,match_kind,match_value,\
+             inbound_tags,targets,strategy,enable,created_at,updated_at) \
+             VALUES ({},{} ,'{}',{},'{}','{}','{}','{}','{}',{},{},{})",
+            r.tenant_id,
+            nid,
+            esc(&r.name),
+            r.priority,
+            esc(&r.match_kind),
+            esc(&r.match_value),
+            esc(&serde_json::to_string(&r.inbound_tags).unwrap_or_else(|_| "[]".into())),
+            esc(&serde_json::to_string(&r.targets).unwrap_or_else(|_| "[]".into())),
+            esc(&r.strategy),
+            r.enable as i64,
+            now(),
+            now()
+        ))
+        .await?;
+        Ok(self
+            .count(&format!(
+                "SELECT MAX(id) AS n FROM routing_rules WHERE tenant_id={}",
+                r.tenant_id
+            ))
+            .await?)
+    }
+
+    async fn routing_rule_delete(&self, tenant_id: i64, id: i64) -> Result<(), ApiError> {
+        self.exec(&format!(
+            "DELETE FROM routing_rules WHERE tenant_id={tenant_id} AND id={id}"
+        ))
+        .await
     }
 
     async fn api_keys(&self, tenant_id: i64) -> Result<Vec<ApiKey>, ApiError> {

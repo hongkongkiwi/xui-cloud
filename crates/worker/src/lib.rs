@@ -65,6 +65,81 @@ impl HttpTransport for FetchTransport {
         let _ = timeout_ms;
         Ok((status, bytes))
     }
+
+    async fn provider_request(
+        &self,
+        method: &str,
+        url: &str,
+        api_key: &str,
+        idempotency: Option<&str>,
+        body: Option<&[u8]>,
+        timeout_ms: u64,
+    ) -> std::result::Result<(u16, Vec<u8>), ApiError> {
+        self.provider_call(method, url, api_key, idempotency, None, body, timeout_ms)
+            .await
+    }
+
+    async fn provider_request_confirmed(
+        &self,
+        method: &str,
+        url: &str,
+        api_key: &str,
+        confirm: Option<&str>,
+        idempotency: Option<&str>,
+        timeout_ms: u64,
+    ) -> std::result::Result<(u16, Vec<u8>), ApiError> {
+        self.provider_call(method, url, api_key, idempotency, confirm, None, timeout_ms)
+            .await
+    }
+}
+
+impl FetchTransport {
+    async fn provider_call(
+        &self,
+        method: &str,
+        url: &str,
+        api_key: &str,
+        idempotency: Option<&str>,
+        confirm: Option<&str>,
+        body: Option<&[u8]>,
+        timeout_ms: u64,
+    ) -> std::result::Result<(u16, Vec<u8>), ApiError> {
+        let method = match method {
+            "POST" => Method::Post,
+            "PUT" => Method::Put,
+            "DELETE" => Method::Delete,
+            "PATCH" => Method::Patch,
+            _ => Method::Get,
+        };
+        let mut init = RequestInit::new();
+        init.with_method(method);
+        let mut headers = Headers::new();
+        headers.set("Accept", "application/json").map_err(error::map)?;
+        headers.set("X-API-Key", api_key).map_err(error::map)?;
+        if let Some(key) = idempotency {
+            headers.set("Idempotency-Key", key).map_err(error::map)?;
+        }
+        if let Some(id) = confirm {
+            headers.set("X-Confirm-Delete", id).map_err(error::map)?;
+        }
+        if body.is_some() {
+            headers
+                .set("Content-Type", "application/json")
+                .map_err(error::map)?;
+        }
+        init.with_headers(headers);
+        if let Some(b) = body {
+            init.with_body(Some(wasm_bindgen::JsValue::from_str(
+                &String::from_utf8_lossy(b),
+            )));
+        }
+        let req = Request::new_with_init(url, &init).map_err(error::map)?;
+        let mut resp = Fetch::Request(req).send().await.map_err(error::map)?;
+        let status = resp.status_code();
+        let bytes = resp.bytes().await.map_err(error::map)?;
+        let _ = timeout_ms;
+        Ok((status, bytes))
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -173,6 +248,18 @@ async fn scheduled(_e: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
         .map(|v| v.to_string())
         .unwrap_or_default();
     let ctx = Ctx::new(&store, &transport, &secret, 0);
+    // Reconcile dynamic nodes: spin up wanted ones, release idle ones.
+    match xui_core::handlers::provisions::reconcile_all(&ctx).await {
+        Ok(actions) => {
+            for (node, reason) in actions {
+                if reason != "wanted" {
+                    console_log!("lifecycle node={node}: {reason}");
+                }
+            }
+        }
+        Err(e) => console_log!("lifecycle cycle failed: {e}"),
+    }
+
     match xui_core::routes::heartbeat_all(&ctx).await {
         Ok(results) => {
             for (name, res) in results {
