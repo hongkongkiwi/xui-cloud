@@ -90,11 +90,13 @@ pub fn decide(d: &Decision) -> (Action, Reason) {
             return (Action::Stop, Reason::MaxRuntime);
         }
     }
-    if d.wanted {
-        return (Action::Hold, Reason::Wanted);
-    }
+    // Idle release applies whether or not the node is "wanted": wanting a node
+    // is not a reason to keep paying for it with no clients on it.
     if idle_for >= d.idle_seconds.max(60) {
         return (Action::Stop, Reason::Idle);
+    }
+    if d.wanted {
+        return (Action::Hold, Reason::Wanted);
     }
     (Action::Hold, Reason::Wanted)
 }
@@ -146,34 +148,27 @@ pub async fn reconcile<T: crate::transport::HttpTransport>(
     let mut action = decide(&decision).0;
     let reason = decide(&decision).1;
 
-    // Trust the provider over the row: a missing instance must be recreated,
-    // and a wanted-but-stopped one must be started.
+    // Trust the provider for *starting*: a wanted node whose machine is absent
+    // or stopped must be created or resumed. Never let provider state cancel a
+    // release — a Stop only needs the stored instance handle, and reporting
+    // "missing" must not keep an idle node billing.
     action = match (action, state) {
         (Action::Hold, InstanceState::NotFound) if wanted => Action::Create,
         (Action::Hold, InstanceState::Stopped) if wanted => Action::Start,
-        (Action::Stop, InstanceState::NotFound) => Action::Hold,
         (a, _) => a,
     };
 
     match action {
         Action::Hold => Ok((action, reason, None)),
         Action::Create => {
-            let inst: Instance = match provider.name() {
-                "instabox" => {
-                    crate::providers::instabox::InstaBox::create_with(
-                        transport,
-                        creds,
-                        &provision.template,
-                        &format!("{}-{}", provision.provider, provision.node_id.unwrap_or(0)),
-                    )
-                    .await?
-                }
-                other => {
-                    return Err(crate::error::ApiError::storage(format!(
-                        "no transport path for provider {other}"
-                    )))
-                }
-            };
+            let inst: Instance = crate::providers::create(
+                transport,
+                &provision.provider,
+                creds,
+                &provision.template,
+                &format!("{}-{}", provision.provider, provision.node_id.unwrap_or(0)),
+            )
+            .await?;
             // The caller persists this: without it a later stop has no handle.
             Ok((action, reason, Some(inst.id)))
         }
@@ -181,36 +176,37 @@ pub async fn reconcile<T: crate::transport::HttpTransport>(
             if provision.instance_id.is_empty() {
                 return Ok((Action::Hold, reason, None));
             }
-            if provider.name() == "instabox" {
-                match action {
-                    Action::Start => {
-                        crate::providers::instabox::InstaBox::lifecycle_with(
-                            transport,
-                            creds,
-                            "start",
-                            &provision.instance_id,
-                        )
-                        .await?
-                    }
-                    Action::Stop => {
-                        crate::providers::instabox::InstaBox::lifecycle_with(
-                            transport,
-                            creds,
-                            "stop",
-                            &provision.instance_id,
-                        )
-                        .await?
-                    }
-                    Action::Destroy => {
-                        crate::providers::instabox::InstaBox::destroy_with(
-                            transport,
-                            creds,
-                            &provision.instance_id,
-                        )
-                        .await?
-                    }
-                    _ => {}
+            match action {
+                Action::Start => {
+                    crate::providers::lifecycle(
+                        transport,
+                        &provision.provider,
+                        creds,
+                        "start",
+                        &provision.instance_id,
+                    )
+                    .await?
                 }
+                Action::Stop => {
+                    crate::providers::lifecycle(
+                        transport,
+                        &provision.provider,
+                        creds,
+                        "stop",
+                        &provision.instance_id,
+                    )
+                    .await?
+                }
+                Action::Destroy => {
+                    crate::providers::destroy(
+                        transport,
+                        &provision.provider,
+                        creds,
+                        &provision.instance_id,
+                    )
+                    .await?
+                }
+                _ => {}
             }
             Ok((action, reason, None))
         }
@@ -252,6 +248,16 @@ mod tests {
     #[test]
     fn recent_activity_holds_a_wanted_node() {
         assert_eq!(decide(&base()), (Action::Hold, Reason::Wanted));
+    }
+
+    #[test]
+    fn idle_release_beats_wanted() {
+        // A dynamic node with no clients is released even if "wanted";
+        // otherwise it bills forever with nobody on it.
+        let mut d = base();
+        d.wanted = true;
+        d.last_active = d.now - 601;
+        assert_eq!(decide(&d), (Action::Stop, Reason::Idle));
     }
 
     #[test]

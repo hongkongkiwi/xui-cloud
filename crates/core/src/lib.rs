@@ -86,3 +86,12 @@ impl Paging {
         (self.page.unwrap_or(1).max(1) - 1) * self.limit()
     }
 }
+
+/// Diagnostics hook. The adapters print this (`tracing` / `console_log`);
+/// core stays dependency-free so it can build for wasm and native alike.
+pub fn log_warn(msg: &str) {
+    #[cfg(feature = "std-log")]
+    eprintln!("{msg}");
+    #[cfg(not(feature = "std-log"))]
+    let _ = msg;
+}

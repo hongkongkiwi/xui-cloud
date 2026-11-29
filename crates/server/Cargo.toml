@@ -11,7 +11,7 @@ name = "xui-server"
 path = "src/main.rs"
 
 [dependencies]
-xui-core = { path = "../core" }
+xui-core = { path = "../core", features = ["std-log"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

@@ -100,6 +100,48 @@ pub fn definitions() -> Vec<Value> {
             "Metered usage for the current billing period",
             json!({ "type": "object", "properties": {} }),
         ),
+        tool(
+            "list_providers",
+            "Provisioning providers this panel can drive",
+            json!({ "type": "object", "properties": {} }),
+        ),
+        tool(
+            "list_provisions",
+            "Node provisions with mode (static/dynamic), provider state and last error",
+            json!({ "type": "object", "properties": {} }),
+        ),
+        tool(
+            "node_up",
+            "Spin a provisioned node up now",
+            json!({
+                "type": "object",
+                "properties": { "nodeId": { "type": "integer" } },
+                "required": ["nodeId"]
+            }),
+        ),
+        tool(
+            "node_down",
+            "Release a provisioned node now",
+            json!({
+                "type": "object",
+                "properties": { "nodeId": { "type": "integer" } },
+                "required": ["nodeId"]
+            }),
+        ),
+        tool(
+            "list_outbounds",
+            "Egress definitions (direct, interface, http, socks5, wireguard)",
+            json!({ "type": "object", "properties": {} }),
+        ),
+        tool(
+            "routing_preview",
+            "Generated Xray routing config for a node",
+            json!({
+                "type": "object",
+                "properties": { "nodeId": { "type": "integer" } },
+                "required": ["nodeId"]
+            }),
+        ),
     ]
 }
 
@@ -188,6 +230,25 @@ pub async fn call(client: &PanelClient, name: &str, args: &Value) -> Result<Valu
         }
         "subscription_status" => client.get("subscriptions").await,
         "usage" => client.get("usage").await,
+        "list_providers" => client.get("providers").await,
+        "list_provisions" => client.get("provisions").await,
+        "node_up" => {
+            let id = int(args, "nodeId")?;
+            client
+                .post(&format!("provisions/{id}/up"), json!({}))
+                .await
+        }
+        "node_down" => {
+            let id = int(args, "nodeId")?;
+            client
+                .post(&format!("provisions/{id}/down"), json!({}))
+                .await
+        }
+        "list_outbounds" => client.get("outbounds").await,
+        "routing_preview" => {
+            let id = int(args, "nodeId")?;
+            client.get(&format!("routing/preview/{id}")).await
+        }
         other => Err(format!("unknown tool {other}")),
     }
 }

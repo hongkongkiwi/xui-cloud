@@ -97,6 +97,67 @@ pub trait NodeProvider: Send + Sync {
     async fn instance(&self, creds: &ProviderCredentials, id: &str) -> Result<Instance, ApiError>;
 }
 
+/// Transport-aware provider calls.
+///
+/// The `NodeProvider` trait cannot carry a transport (it is resolved as
+/// `&dyn`), so every real call goes through these free functions. The trait
+/// remains the description of what a provider is; these are how it is driven.
+pub async fn create<T: crate::transport::HttpTransport>(
+    transport: &T,
+    name: &str,
+    creds: &ProviderCredentials,
+    template: &str,
+    label: &str,
+) -> Result<Instance, ApiError> {
+    match name {
+        "instabox" => instabox::InstaBox::create_with(transport, creds, template, label).await,
+        other => Err(ApiError::bad_request(format!("unknown provider `{other}`"))),
+    }
+}
+
+pub async fn lifecycle<T: crate::transport::HttpTransport>(
+    transport: &T,
+    name: &str,
+    creds: &ProviderCredentials,
+    verb: &str,
+    id: &str,
+) -> Result<(), ApiError> {
+    match name {
+        "instabox" => instabox::InstaBox::lifecycle_with(transport, creds, verb, id).await,
+        other => Err(ApiError::bad_request(format!("unknown provider `{other}`"))),
+    }
+}
+
+pub async fn destroy<T: crate::transport::HttpTransport>(
+    transport: &T,
+    name: &str,
+    creds: &ProviderCredentials,
+    id: &str,
+) -> Result<(), ApiError> {
+    match name {
+        "instabox" => instabox::InstaBox::destroy_with(transport, creds, id).await,
+        other => Err(ApiError::bad_request(format!("unknown provider `{other}`"))),
+    }
+}
+
+pub async fn state<T: crate::transport::HttpTransport>(
+    transport: &T,
+    name: &str,
+    creds: &ProviderCredentials,
+    id: &str,
+) -> InstanceState {
+    if id.is_empty() {
+        return InstanceState::NotFound;
+    }
+    match name {
+        "instabox" => instabox::InstaBox::instance_with(transport, creds, id)
+            .await
+            .map(|i| i.state)
+            .unwrap_or(InstanceState::NotFound),
+        _ => InstanceState::NotFound,
+    }
+}
+
 /// Resolve a provider by name.
 pub fn provider_by_name(name: &str) -> Option<&'static dyn NodeProvider> {
     match name {

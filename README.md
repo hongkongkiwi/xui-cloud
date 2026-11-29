@@ -52,6 +52,14 @@ crates/mcp     MCP server over the compatibility API
 - **Subscriptions**: `panel/api/sub/:subId` renders vless/trojan/shadowsocks
   links plus the base64 payload, resolving the public host rule and never
   advertising a loopback listen.
+- **Provider provisioning**: nodes are backed by a provider (InstaBox first),
+  so customers spin instances up and down through the panel. See
+  [docs/provisioning.md](docs/provisioning.md).
+- **Dynamic nodes**: a node marked dynamic is released when no client has been
+  seen for its idle window, when it exceeds max runtime, or when it hits its
+  monthly budget. Every decision records its reason.
+- **Outbound routing**: per-node egress through socks5/http/wireguard, the raw
+  NIC, or `direct`, ordered into ordered rules with balancer failover.
 
 - **Everything else in the upstream route table**: hardware IDs, WireGuard
   devices, observed IPs, bulk operations, export/import, maintenance sweeps,

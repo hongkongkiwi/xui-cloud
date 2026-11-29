@@ -44,11 +44,13 @@ pub async fn handle<S: Store, T: HttpTransport>(
             let provider = providers::provider_by_name(&provision.provider)
                 .ok_or_else(|| ApiError::bad_request("unknown provider"))?;
             let creds = lifecycle::credentials_for(t, &provision.provider);
-            let state = provider
-                .instance(&creds, &provision.instance_id)
-                .await
-                .map(|i| i.state)
-                .unwrap_or(crate::providers::InstanceState::NotFound);
+            let state = providers::state(
+                ctx.transport,
+                &provision.provider,
+                &creds,
+                &provision.instance_id,
+            )
+            .await;
 
             let (action, reason, instance_id) = lifecycle::reconcile(
                 ctx.transport,
@@ -90,15 +92,8 @@ pub async fn handle<S: Store, T: HttpTransport>(
                 return Ok(json!({ "__msg": "nothing to release" }));
             }
             let creds = lifecycle::credentials_for(t, &provision.provider);
-            if provision.provider == "instabox" {
-                providers::instabox::InstaBox::lifecycle_with(
-                    ctx.transport,
-                    &creds,
-                    "stop",
-                    &provision.instance_id,
-                )
+            providers::lifecycle(ctx.transport, &provision.provider, &creds, "stop", &provision.instance_id)
                 .await?;
-            }
             ctx.store
                 .provision_patch(
                     t,
@@ -129,14 +124,10 @@ pub async fn handle<S: Store, T: HttpTransport>(
             let Some(provision) = ctx.store.provision_for(t, node_id).await? else {
                 return Err(ApiError::NotFound);
             };
-            if !provision.instance_id.is_empty() && provision.provider == "instabox" {
+            if !provision.instance_id.is_empty() {
                 let creds = lifecycle::credentials_for(t, &provision.provider);
-                providers::instabox::InstaBox::destroy_with(
-                    ctx.transport,
-                    &creds,
-                    &provision.instance_id,
-                )
-                .await?;
+                providers::destroy(ctx.transport, &provision.provider, &creds, &provision.instance_id)
+                    .await?;
             }
             ctx.store
                 .provision_patch(t, node_id, "destroyed", "", 0, 0, provision.spent_cents, "")
@@ -270,14 +261,16 @@ pub async fn reconcile_all<S: Store, T: HttpTransport>(
             continue;
         };
         let creds = lifecycle::credentials_for(provision.tenant_id, &provision.provider);
-        let state = if provision.instance_id.is_empty() {
-            crate::providers::InstanceState::NotFound
-        } else {
-            match provider.instance(&creds, &provision.instance_id).await {
-                Ok(i) => i.state,
-                Err(_) => crate::providers::InstanceState::NotFound,
-            }
-        };
+        // Ask the provider through a real transport. The trait's `instance` is
+        // a placeholder and always reports "missing", which would make the
+        // scheduler recreate forever and never observe an idle window.
+        let state = crate::providers::state(
+            ctx.transport,
+            &provision.provider,
+            &creds,
+            &provision.instance_id,
+        )
+        .await;
 
         match lifecycle::reconcile(ctx.transport, &provision, provider, &creds, state, true, now)
             .await
@@ -286,7 +279,7 @@ pub async fn reconcile_all<S: Store, T: HttpTransport>(
                 if action != lifecycle::Action::Hold {
                     let instance =
                         instance_id.unwrap_or_else(|| provision.instance_id.clone());
-                    let _ = ctx
+                    if let Err(e) = ctx
                         .store
                         .provision_patch(
                             provision.tenant_id,
@@ -302,29 +295,52 @@ pub async fn reconcile_all<S: Store, T: HttpTransport>(
                             provision.spent_cents,
                             "",
                         )
-                        .await;
+                        .await
+                    {
+                        crate::log_warn(&format!(
+                            "lifecycle patch failed node={}: {e}",
+                            provision.node_id.unwrap_or(0)
+                        ));
+                    }
                 }
                 out.push((provision.node_id.unwrap_or(0), reason.as_str().to_string()));
             }
             Err(e) => {
-                let _ = ctx
+                // A release that the provider refused must not leave the row
+                // claiming to bill. Mark it stopped with the provider's reason,
+                // so an operator sees the disagreement instead of a silent
+                // "running" node that no longer exists.
+                let (state, instance): (String, String) = if is_stop(&e) {
+                    ("stopped".to_string(), provision.instance_id.clone())
+                } else {
+                    (provision.state.clone(), provision.instance_id.clone())
+                };
+                if let Err(pe) = ctx
                     .store
                     .provision_patch(
                         provision.tenant_id,
                         provision.node_id.unwrap_or(0),
-                        &provision.state,
-                        &provision.instance_id,
+                        &state,
+                        &instance,
                         provision.last_active,
                         provision.last_scale,
                         provision.spent_cents,
                         &e.to_string(),
                     )
-                    .await;
+                    .await
+                {
+                    crate::log_warn(&format!("lifecycle patch failed: {pe}"));
+                }
                 out.push((provision.node_id.unwrap_or(0), format!("error: {e}")));
             }
         }
     }
     Ok(out)
+}
+
+/// Whether a provider error came from a release attempt.
+fn is_stop(e: &ApiError) -> bool {
+    matches!(e, ApiError::NotFound)
 }
 
 /// Keep the node row's mode in sync with its provision.
