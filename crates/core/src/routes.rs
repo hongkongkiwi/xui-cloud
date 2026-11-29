@@ -156,9 +156,10 @@ pub async fn inbound_push<S: Store, T: HttpTransport>(
 /// Push a client to every node hosting one of its inbounds.
 pub async fn client_push<S: Store, T: HttpTransport>(
     ctx: &Ctx<'_, S, T>,
+    tenant_id: i64,
     client: &Client,
 ) -> Result<(), ApiError> {
-    let inbound_ids = ctx.store.client_inbound_ids(&client.email).await?;
+    let inbound_ids = ctx.store.client_inbound_ids(tenant_id, &client.email).await?;
     let payload = serde_json::to_value(client).map_err(|e| ApiError::bad_request(e.to_string()))?;
     for id in inbound_ids {
         let Some(ib) = ctx.store.inbound(id).await? else {

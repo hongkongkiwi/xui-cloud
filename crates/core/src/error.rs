@@ -24,3 +24,9 @@ impl ApiError {
         Self::Storage(e.to_string())
     }
 }
+
+impl From<serde_json::Error> for ApiError {
+    fn from(e: serde_json::Error) -> Self {
+        ApiError::BadRequest(format!("invalid json: {e}"))
+    }
+}

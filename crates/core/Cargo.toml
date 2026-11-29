@@ -16,3 +16,8 @@ argon2 = "0.6.0"
 hmac = "0.13.0"
 subtle = "2.6.1"
 getrandom = { version = "0.4.3", features = ["wasm_js"] }
+
+[features]
+# Cloudflare Workers run single-threaded wasm, so their D1/fetch futures
+# are not `Send`. Native builds keep the stricter bound.
+wasm = []

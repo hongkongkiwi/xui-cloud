@@ -10,7 +10,7 @@ repository.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
-xui-core = { path = "../core" }
+xui-core = { path = "../core", features = ["wasm"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

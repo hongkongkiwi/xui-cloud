@@ -13,7 +13,8 @@ use crate::error::ApiError;
 use crate::models::{HeartbeatPatch, Node, RemoteInboundOption};
 use crate::Envelope;
 
-#[async_trait]
+#[cfg_attr(not(feature = "wasm"), async_trait)]
+#[cfg_attr(feature = "wasm", async_trait(?Send))]
 pub trait HttpTransport: Send + Sync {
     async fn request(
         &self,
