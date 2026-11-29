@@ -57,6 +57,12 @@ pub trait Store: Send + Sync {
         limit: i64,
     ) -> Result<(Vec<Client>, i64), ApiError>;
     async fn client(&self, tenant_id: i64, email: &str) -> Result<Option<Client>, ApiError>;
+    /// Resolve a client by its subscription id (`Client::sub_id`), tenant-scoped.
+    async fn client_by_sub_id(
+        &self,
+        tenant_id: i64,
+        sub_id: &str,
+    ) -> Result<Option<Client>, ApiError>;
     async fn client_create(&self, tenant_id: i64, c: &Client) -> Result<(), ApiError>;
     async fn client_update(&self, tenant_id: i64, c: &Client) -> Result<(), ApiError>;
     async fn client_delete(&self, tenant_id: i64, email: &str) -> Result<(), ApiError>;
@@ -100,6 +106,7 @@ pub trait Store: Send + Sync {
     async fn groups(&self, tenant_id: i64) -> Result<Vec<ClientGroup>, ApiError>;
     async fn group_create(&self, g: &ClientGroup) -> Result<i64, ApiError>;
     async fn group_delete(&self, id: i64) -> Result<(), ApiError>;
+    async fn group_update(&self, g: &ClientGroup) -> Result<(), ApiError>;
 
     // --- settings, tokens, users ---
     async fn setting(&self, key: &str) -> Result<Option<String>, ApiError>;

@@ -603,6 +603,22 @@ impl Store for SqliteStore {
             .map(client_of))
     }
 
+    async fn client_by_sub_id(
+        &self,
+        tenant_id: i64,
+        sub_id: &str,
+    ) -> Result<Option<Client>, ApiError> {
+        Ok(self
+            .rows(&format!(
+                "SELECT * FROM clients WHERE tenant_id={tenant_id} \
+                 AND json_extract(payload,'$.subId')='{}'",
+                esc(sub_id)
+            ))
+            .await?
+            .first()
+            .map(client_of))
+    }
+
     async fn client_create(&self, tenant_id: i64, c: &Client) -> Result<(), ApiError> {
         let payload = serde_json::to_string(c).unwrap_or_else(|_| "{}".into());
         let group = c
@@ -847,6 +863,17 @@ impl Store for SqliteStore {
     async fn group_delete(&self, id: i64) -> Result<(), ApiError> {
         self.exec(&format!("DELETE FROM client_groups WHERE id={id}"))
             .await
+    }
+
+    async fn group_update(&self, g: &ClientGroup) -> Result<(), ApiError> {
+        self.exec(&format!(
+            "UPDATE client_groups SET name='{}', remark='{}' WHERE id={} AND tenant_id={}",
+            esc(&g.name),
+            esc(&g.remark),
+            g.id,
+            g.tenant_id
+        ))
+        .await
     }
 
     async fn setting(&self, key: &str) -> Result<Option<String>, ApiError> {

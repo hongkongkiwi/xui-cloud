@@ -545,6 +545,21 @@ impl Store for D1Store {
             .map(client_from_payload))
     }
 
+    async fn client_by_sub_id(
+        &self,
+        tenant_id: i64,
+        sub_id: &str,
+    ) -> Result<Option<Client>, ApiError> {
+        Ok(self
+            .all(
+                "SELECT * FROM clients WHERE tenant_id=?1 AND json_extract(payload,'$.subId')=?2",
+                vec![v(tenant_id), s(sub_id)],
+            )
+            .await?
+            .first()
+            .map(client_from_payload))
+    }
+
     async fn client_create(&self, tenant_id: i64, c: &Client) -> Result<(), ApiError> {
         let payload = serde_json::to_string(c).unwrap_or_else(|_| "{}".into());
         self.exec(
@@ -751,6 +766,14 @@ impl Store for D1Store {
     async fn group_delete(&self, id: i64) -> Result<(), ApiError> {
         self.exec("DELETE FROM client_groups WHERE id = ?", vec![v(id)])
             .await
+    }
+
+    async fn group_update(&self, g: &ClientGroup) -> Result<(), ApiError> {
+        self.exec(
+            "UPDATE client_groups SET name=?1, remark=?2 WHERE id=?3 AND tenant_id=?4",
+            vec![s(&g.name), s(&g.remark), v(g.id), v(g.tenant_id)],
+        )
+        .await
     }
 
     async fn setting(&self, key: &str) -> Result<Option<String>, ApiError> {
