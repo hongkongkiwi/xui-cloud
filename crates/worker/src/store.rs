@@ -312,6 +312,7 @@ fn now() -> i64 {
     (worker::Date::now().as_millis() / 1000) as i64
 }
 
+#[cfg(target_arch = "wasm32")]
 #[async_trait::async_trait(?Send)]
 impl Store for D1Store {
     async fn ping(&self) -> Result<(), ApiError> {

@@ -7,14 +7,19 @@
 //! Implementations: `fetch` on Cloudflare Workers, `reqwest` on the Docker
 //! server. The trait is deliberately narrow — only what a control plane sends.
 
-use async_trait::async_trait;
 
 use crate::error::ApiError;
 use crate::models::{HeartbeatPatch, Node, RemoteInboundOption};
 use crate::Envelope;
 
-#[cfg_attr(not(feature = "wasm"), async_trait)]
-#[cfg_attr(feature = "wasm", async_trait(?Send))]
+// Workers run single-threaded wasm, so D1/fetch futures are not `Send`.
+// Keyed on the target rather than a cargo feature: features unify across a
+// workspace build and would leak the relaxation into the native server.
+// Workers run single-threaded wasm where D1/fetch futures are not `Send`.
+// Keyed on the target (not a cargo feature) so a workspace build cannot
+// leak the relaxation into the native server.
+#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 pub trait HttpTransport: Send + Sync {
     async fn request(
         &self,
@@ -25,6 +30,7 @@ pub trait HttpTransport: Send + Sync {
         timeout_ms: u64,
     ) -> Result<(u16, Vec<u8>), ApiError>;
 }
+
 
 /// A client for one remote node, generic over the platform transport.
 pub struct NodeClient<'a, T: HttpTransport> {

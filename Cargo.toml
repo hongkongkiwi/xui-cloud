@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["crates/core", "crates/worker", "crates/server", "crates/mcp"]
+# `xui-worker` builds only for wasm32; exclude it from native builds/tests.
+default-members = ["crates/core", "crates/server", "crates/mcp"]
 
 [workspace.package]
 version = "0.1.0"

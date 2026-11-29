@@ -6,14 +6,19 @@
 //! `tenant_id`, so forgetting the filter is a compile error rather than a
 //! silent cross-tenant read.
 
-use async_trait::async_trait;
 
 use crate::error::ApiError;
 use crate::models::*;
 use crate::tenant::*;
 
-#[cfg_attr(not(feature = "wasm"), async_trait)]
-#[cfg_attr(feature = "wasm", async_trait(?Send))]
+// Workers run single-threaded wasm, so D1/fetch futures are not `Send`.
+// Keyed on the target rather than a cargo feature: features unify across a
+// workspace build and would leak the relaxation into the native server.
+// Workers run single-threaded wasm where D1/fetch futures are not `Send`.
+// Keyed on the target (not a cargo feature) so a workspace build cannot
+// leak the relaxation into the native server.
+#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 pub trait Store: Send + Sync {
     /// Whether the store is reachable and migrated.
     async fn ping(&self) -> Result<(), ApiError>;
@@ -148,6 +153,7 @@ pub trait Store: Send + Sync {
     async fn api_key_revoke(&self, id: i64) -> Result<(), ApiError>;
     async fn api_key_touch(&self, id: i64, at: i64) -> Result<(), ApiError>;
 }
+
 
 /// A panel user as stored; the password is an argon2id PHC string.
 #[derive(Debug, Clone)]

@@ -3,6 +3,10 @@
 //! This deployment is panel-only by construction: it has no co-located core,
 //! so it always requires at least one reachable node.
 
+// Cloudflare Workers runtime APIs (fetch, D1, event handlers) exist only for
+// `wasm32-unknown-unknown`. A native `cargo test --workspace` names this crate
+// anyway, so on native the Wasm-only surface is compiled out rather than
+// failing the workspace.
 mod error;
 mod store;
 
@@ -13,6 +17,7 @@ use xui_core::error::ApiError;
 use xui_core::http::{dispatch, ApiRequest, ApiResponse};
 use xui_core::routes::Ctx;
 use xui_core::security;
+#[cfg(target_arch = "wasm32")]
 use xui_core::store::Store;
 use xui_core::transport::HttpTransport;
 
@@ -21,6 +26,7 @@ pub use store::D1Store;
 /// Cloudflare `fetch` implementation of the node transport.
 pub struct FetchTransport;
 
+#[cfg(target_arch = "wasm32")]
 #[async_trait::async_trait(?Send)]
 impl HttpTransport for FetchTransport {
     async fn request(
@@ -61,6 +67,7 @@ impl HttpTransport for FetchTransport {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
 #[event(fetch)]
 async fn fetch(mut req: Request, env: Env, _ctx: Context) -> Result<Response> {
     let db = match env.d1("DB") {
@@ -155,6 +162,7 @@ pub fn session_cookie(token: &str) -> String {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
 #[event(scheduled)]
 async fn scheduled(_e: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
     let Ok(db) = env.d1("DB") else { return };
@@ -178,6 +186,7 @@ async fn scheduled(_e: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
 }
 
 /// Resolve the API route by stripping the compatibility prefix.
+#[cfg(target_arch = "wasm32")]
 fn route_of(req: &Request) -> String {
     let path = req.path();
     let path = path.trim_start_matches('/');
@@ -188,6 +197,7 @@ fn route_of(req: &Request) -> String {
     path.trim_end_matches('/').to_string()
 }
 
+#[cfg(target_arch = "wasm32")]
 fn session_from(req: &Request, secret: &str) -> Option<Session> {
     let cookie = req.headers().get("Cookie").ok().flatten()?;
     let token = cookie
@@ -199,6 +209,7 @@ fn session_from(req: &Request, secret: &str) -> Option<Session> {
 }
 
 /// Resolve a tenant from a hashed API key presented as a bearer token.
+#[cfg(target_arch = "wasm32")]
 async fn bearer_tenant(store: &D1Store, req: &Request) -> Option<i64> {
     let header = req.headers().get("Authorization").ok().flatten()?;
     let token = header.trim_start_matches("Bearer ").trim();
@@ -215,6 +226,7 @@ async fn bearer_tenant(store: &D1Store, req: &Request) -> Option<i64> {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
 fn error_response(err: ApiError) -> Result<Response> {
     let r: ApiResponse = err.into();
     let mut out = Response::from_json(&r.body)?;
