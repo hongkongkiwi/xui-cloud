@@ -121,6 +121,9 @@ async fn route<S: Store, T: HttpTransport>(
             None => Err(ApiError::Unauthorized),
         },
         ("logout", "POST") => Ok(Value::Null),
+        // Double-submit CSRF token: random per request, bound to the session
+        // cookie by the adapter. Stateless by design on a control plane.
+        ("csrf-token", "GET") => Ok(serde_json::json!({ "token": crate::security::random_hex(16) })),
 
         // nodes
         ("nodes/list", "GET") | ("nodes", "GET") => {

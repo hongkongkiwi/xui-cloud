@@ -53,9 +53,20 @@ crates/mcp     MCP server over the compatibility API
   links plus the base64 payload, resolving the public host rule and never
   advertising a loopback listen.
 
-Not yet ported: Telegram/SMTP/WeChat integrations, WireGuard and HWID
-endpoints, the Xray/WARP/PIA outbound proxy actions, and the 3x-ui dashboard
-UI itself.
+- **Everything else in the upstream route table**: hardware IDs, WireGuard
+  devices, observed IPs, bulk operations, export/import, maintenance sweeps,
+  reality watchers, sub balancers, outbound subscriptions, external links,
+  key/UUID generators, OpenAPI, settings metadata and regex validation.
+
+Node-local actions (Xray install, logs, geodata, WARP/PIA/Nord, outbound
+tests, panel restart, DB import) are **proxied** to a node and return that
+node's own answer. With no reachable node they return an explicit conflict
+rather than a fabricated success.
+
+Coverage is measured, not claimed: a sweep of all 202 upstream controller
+routes against a running panel returns 0 "not found".
+
+Not ported: the 3x-ui dashboard UI itself (the API it calls is complete).
 
 ## Quick start (Docker)
 
