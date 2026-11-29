@@ -12,9 +12,12 @@
 //! Nothing here depends on a runtime, so both adapters share one behavior.
 
 pub mod auth;
+pub mod billing;
 pub mod error;
+pub mod handlers;
 pub mod models;
 pub mod routes;
+pub mod tenant;
 pub mod store;
 pub mod transport;
 

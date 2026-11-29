@@ -8,6 +8,7 @@ use async_trait::async_trait;
 
 use crate::error::ApiError;
 use crate::models::*;
+use crate::tenant::*;
 
 #[async_trait]
 pub trait Store: Send + Sync {
@@ -71,6 +72,35 @@ pub trait Store: Send + Sync {
 
     // --- dashboard ---
     async fn totals(&self) -> Result<Totals, ApiError>;
+
+    async fn tenant_totals(&self, tenant_id: i64) -> Result<Totals, ApiError>;
+
+    // --- tenancy ---
+    async fn tenants(&self) -> Result<Vec<Tenant>, ApiError>;
+    async fn tenant(&self, id: i64) -> Result<Option<Tenant>, ApiError>;
+    async fn tenant_create(&self, t: &Tenant) -> Result<i64, ApiError>;
+    async fn tenant_update(&self, t: &Tenant) -> Result<(), ApiError>;
+
+    // --- plans & subscriptions ---
+    async fn plans(&self) -> Result<Vec<Plan>, ApiError>;
+    async fn plan(&self, id: i64) -> Result<Option<Plan>, ApiError>;
+    async fn subscription_for(&self, tenant_id: i64) -> Result<Option<Subscription>, ApiError>;
+    async fn subscription_create(&self, s: &Subscription) -> Result<i64, ApiError>;
+    async fn subscription_update(&self, s: &Subscription) -> Result<(), ApiError>;
+
+    // --- invoices & usage ---
+    async fn invoices(&self, tenant_id: Option<i64>) -> Result<Vec<Invoice>, ApiError>;
+    async fn invoice_create(&self, i: &Invoice) -> Result<i64, ApiError>;
+    async fn invoice_mark_paid(&self, id: i64, paid_at: i64) -> Result<(), ApiError>;
+    async fn usage_for(&self, tenant_id: i64, period_start: i64) -> Result<Option<UsageSnapshot>, ApiError>;
+    async fn usage_put(&self, u: &UsageSnapshot) -> Result<(), ApiError>;
+
+    // --- api keys ---
+    async fn api_keys(&self, tenant_id: i64) -> Result<Vec<ApiKey>, ApiError>;
+    async fn api_key_create(&self, key: &ApiKey, hash: &str) -> Result<i64, ApiError>;
+    async fn api_key_resolve(&self, hash: &str) -> Result<Option<ApiKey>, ApiError>;
+    async fn api_key_revoke(&self, id: i64) -> Result<(), ApiError>;
+    async fn api_key_touch(&self, id: i64, at: i64) -> Result<(), ApiError>;
 }
 
 /// A panel user as stored; the password is `sha256(username:password)`.

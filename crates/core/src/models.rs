@@ -13,6 +13,7 @@ pub type Json = serde_json::Value;
 #[serde(rename_all = "camelCase")]
 pub struct Node {
     pub id: i64,
+    pub tenant_id: i64,
     pub name: String,
     pub remark: String,
     pub scheme: String,
@@ -77,6 +78,7 @@ impl Node {
 #[serde(rename_all = "camelCase")]
 pub struct Inbound {
     pub id: i64,
+    pub tenant_id: i64,
     pub user_id: i64,
     pub up: i64,
     pub down: i64,
@@ -156,6 +158,7 @@ fn yes() -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct ClientTraffic {
     pub id: i64,
+    pub tenant_id: i64,
     pub inbound_id: i64,
     pub enable: bool,
     pub email: String,
@@ -176,6 +179,7 @@ pub struct ClientTraffic {
 #[serde(rename_all = "camelCase")]
 pub struct Host {
     pub id: i64,
+    pub tenant_id: i64,
     pub remark: String,
     pub address: String,
     pub port: i64,
@@ -192,6 +196,7 @@ pub struct Host {
 #[serde(rename_all = "camelCase")]
 pub struct ClientGroup {
     pub id: i64,
+    pub tenant_id: i64,
     pub name: String,
     pub remark: String,
 }
@@ -210,6 +215,8 @@ pub struct ApiToken {
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Totals {
+    pub nodes: i64,
+    pub tenants: i64,
     pub inbound: i64,
     pub client: i64,
     pub online: i64,

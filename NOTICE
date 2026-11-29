@@ -1,0 +1,18 @@
+xui-cloud
+Copyright 2026 Andy (hongkongkiwi)
+
+This product is an independent, clean-room implementation of a control panel
+for Xray-based proxy nodes.
+
+It deliberately maintains a wire-compatible HTTP contract with the 3x-ui
+panel API (https://github.com/MHSanaei/3x-ui) so that existing dashboards and
+integrations can talk to it. No 3x-ui source code is included, copied or
+adapted: the protocol surface is an interoperability target, and the
+implementation, data model, multi-tenant billing and MCP server are original.
+
+3x-ui is licensed GPL-3.0. If you distribute this product together with
+3x-ui code, or as a derivative of it, the GPL obligations of that code apply
+to that code. This repository contains none of it.
+
+Xray-core (https://github.com/XTLS/Xray-core) is a separate project and is
+not bundled here; nodes run it under its own license.
