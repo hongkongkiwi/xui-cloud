@@ -1,0 +1,127 @@
+-- xui-cloud initial schema. Mirrors the 3x-ui control-plane tables that a
+-- panel-only deployment needs; node-local protocol tables are intentionally absent.
+
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL UNIQUE,
+  password TEXT NOT NULL,
+  login_epoch INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS nodes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  remark TEXT NOT NULL DEFAULT '',
+  scheme TEXT NOT NULL DEFAULT 'https',
+  address TEXT NOT NULL,
+  port INTEGER NOT NULL,
+  base_path TEXT NOT NULL DEFAULT '/',
+  api_token TEXT NOT NULL DEFAULT '',
+  enable INTEGER NOT NULL DEFAULT 1,
+  allow_private_address INTEGER NOT NULL DEFAULT 0,
+  tls_verify_mode TEXT NOT NULL DEFAULT 'verify',
+  pinned_cert_sha256 TEXT NOT NULL DEFAULT '',
+  inbound_sync_mode TEXT NOT NULL DEFAULT 'all',
+  inbound_tags TEXT NOT NULL DEFAULT '[]',
+  outbound_tag TEXT NOT NULL DEFAULT '',
+  guid TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'unknown',
+  last_heartbeat INTEGER NOT NULL DEFAULT 0,
+  latency_ms INTEGER NOT NULL DEFAULT 0,
+  xray_version TEXT NOT NULL DEFAULT '',
+  panel_version TEXT NOT NULL DEFAULT '',
+  cpu_pct REAL NOT NULL DEFAULT 0,
+  mem_pct REAL NOT NULL DEFAULT 0,
+  uptime_secs INTEGER NOT NULL DEFAULT 0,
+  net_up INTEGER NOT NULL DEFAULT 0,
+  net_down INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT NOT NULL DEFAULT '',
+  xray_state TEXT NOT NULL DEFAULT '',
+  xray_error TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS inbounds (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  remark TEXT NOT NULL DEFAULT '',
+  enable INTEGER NOT NULL DEFAULT 1,
+  port INTEGER NOT NULL DEFAULT 0,
+  protocol TEXT NOT NULL,
+  settings TEXT NOT NULL DEFAULT '{}',
+  stream_settings TEXT NOT NULL DEFAULT '{}',
+  sniffing TEXT NOT NULL DEFAULT '{}',
+  tag TEXT NOT NULL UNIQUE,
+  node_id INTEGER,
+  up INTEGER NOT NULL DEFAULT 0,
+  down INTEGER NOT NULL DEFAULT 0,
+  total INTEGER NOT NULL DEFAULT 0,
+  expiry_time INTEGER NOT NULL DEFAULT 0,
+  traffic_reset TEXT NOT NULL DEFAULT 'never',
+  traffic_reset_day INTEGER NOT NULL DEFAULT 1,
+  last_traffic_reset_time INTEGER NOT NULL DEFAULT 0,
+  sub_sort_index INTEGER NOT NULL DEFAULT 1,
+  exclude_from_sub INTEGER NOT NULL DEFAULT 0,
+  origin_node_guid TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS client_traffics (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  inbound_id INTEGER NOT NULL,
+  enable INTEGER NOT NULL DEFAULT 1,
+  email TEXT NOT NULL UNIQUE,
+  up INTEGER NOT NULL DEFAULT 0,
+  down INTEGER NOT NULL DEFAULT 0,
+  total INTEGER NOT NULL DEFAULT 0,
+  expiry_time INTEGER NOT NULL DEFAULT 0,
+  reset INTEGER NOT NULL DEFAULT 0,
+  reset_day INTEGER NOT NULL DEFAULT 0,
+  reset_weekday INTEGER NOT NULL DEFAULT 0,
+  reset_max INTEGER NOT NULL DEFAULT 0,
+  reset_count INTEGER NOT NULL DEFAULT 0,
+  last_online INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS client_groups (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  remark TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS client_inbounds (
+  email TEXT NOT NULL,
+  inbound_id INTEGER NOT NULL,
+  UNIQUE (email, inbound_id)
+);
+
+CREATE TABLE IF NOT EXISTS hosts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  remark TEXT NOT NULL DEFAULT '',
+  address TEXT NOT NULL DEFAULT '',
+  port INTEGER NOT NULL DEFAULT 443,
+  path TEXT NOT NULL DEFAULT '',
+  sni TEXT NOT NULL DEFAULT '',
+  host TEXT NOT NULL DEFAULT '',
+  security TEXT NOT NULL DEFAULT 'same',
+  tags TEXT NOT NULL DEFAULT '[]',
+  enable INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS api_tokens (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  token TEXT NOT NULL UNIQUE,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_inbounds_node ON inbounds (node_id);
+CREATE INDEX IF NOT EXISTS idx_client_traffics_inbound ON client_traffics (inbound_id);
+CREATE INDEX IF NOT EXISTS idx_nodes_enable ON nodes (enable);

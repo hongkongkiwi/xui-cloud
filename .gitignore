@@ -1,0 +1,6 @@
+.wrangler/
+build/
+target/
+node_modules/
+.dev.vars
+web/dist/

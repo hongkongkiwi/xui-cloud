@@ -1,0 +1,29 @@
+name = "xui-cloud"
+main = "build/worker/shim.mjs"
+compatibility_date = "2026-01-15"
+compatibility_flags = ["nodejs_compat"]
+
+[build]
+command = "cargo install -q worker-build@0.7 && worker-build --release"
+
+[assets]
+directory = "web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "xui-cloud"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+[[kv_namespaces]]
+binding = "SESSIONS"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+[triggers]
+crons = ["*/2 * * * *", "*/5 * * * *"]
+
+[vars]
+PANEL_NAME = "xui-cloud"
+PANEL_VERSION = "0.1.0"
