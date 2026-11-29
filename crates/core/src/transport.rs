@@ -204,6 +204,23 @@ impl<'a, T: HttpTransport> NodeClient<'a, T> {
         Ok(())
     }
 
+    /// Detach a client from one inbound on the node, leaving the record.
+    pub async fn delete_client_from_inbound(
+        &self,
+        email: &str,
+        inbound_id: i64,
+    ) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .call(
+                "POST",
+                &format!("panel/api/clients/{email}/detach"),
+                Some(serde_json::json!({ "inboundId": inbound_id })),
+                15_000,
+            )
+            .await?;
+        Ok(())
+    }
+
     pub async fn del_client(&self, email: &str) -> Result<(), ApiError> {
         let _: serde_json::Value = self
             .call(

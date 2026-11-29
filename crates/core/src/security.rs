@@ -139,3 +139,11 @@ pub fn redact(secret: &str) -> String {
     }
     format!("{}***", &secret[..6])
 }
+
+/// Lowercase hex from the CSPRNG, used for generated ids (sub ids).
+pub fn random_hex(len: usize) -> String {
+    crate::auth::random_bytes(len)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}

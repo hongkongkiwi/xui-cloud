@@ -491,12 +491,17 @@ impl Store for SqliteStore {
 
     async fn inbound_create(&self, ib: &Inbound) -> Result<i64, ApiError> {
         let t = now();
+        let node_id = ib
+            .node_id
+            .map(|n| n.to_string())
+            .unwrap_or_else(|| "NULL".into());
+        // 23 columns, 23 placeholders.
         self.exec(&format!(
             "INSERT INTO inbounds (tenant_id,user_id,up,down,total,remark,enable,expiry_time,\
              traffic_reset,traffic_reset_day,listen,port,protocol,settings,stream_settings,\
              sniffing,tag,node_id,sub_sort_index,exclude_from_sub,origin_node_guid,\
-             created_at,updated_at) VALUES ({},{},{},{},{},'{}',{},{},'{}',{},'{}',{},'{}',\
-             '{}','{}','{}','{}',{}, {}, {},{},{},{})",
+             created_at,updated_at) VALUES \
+             ({},{},{},{},{} ,'{}',{},{},'{}',{},'{}',{},'{}','{}','{}','{}','{}',{},{},{},'{}',{},{})",
             ib.tenant_id,
             ib.user_id,
             ib.up,
@@ -514,7 +519,7 @@ impl Store for SqliteStore {
             esc(&ib.stream_settings),
             esc(&ib.sniffing),
             esc(&ib.tag),
-            ib.node_id.map(|n| n.to_string()).unwrap_or_else(|| "NULL".into()),
+            node_id,
             ib.sub_sort_index,
             ib.exclude_from_sub as i64,
             esc(&ib.origin_node_guid),
