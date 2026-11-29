@@ -25,6 +25,12 @@ Routes for inbounds, clients, hosts, groups, server stats, settings and subscrip
 
 3x-ui already models this seam as `runtime.Runtime`: a `Local` implementation (gRPC to a co-located Xray) and a `Remote` implementation (HTTP to a node). A panel-only port **deletes `Local` entirely** and keeps only the remote transport, so the port is a strict subset, not a reimplementation of Xray.
 
+## Security
+
+Argon2id password hashing, HMAC-SHA256 sessions, hashed API keys, strict
+CSP/HSTS headers, body caps and rate limits. See [docs/security.md](docs/security.md);
+`crates/core/tests/security.rs` proves the primitives.
+
 ## License
 
 GPL-3.0. This is a derivative work of [MHSanaei/3x-ui](https://github.com/MHSanaei/3x-ui) (GPL-3.0); the Rust implementation is a port of its control panel behavior.

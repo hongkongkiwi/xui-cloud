@@ -17,6 +17,7 @@ pub mod error;
 pub mod handlers;
 pub mod models;
 pub mod routes;
+pub mod security;
 pub mod tenant;
 pub mod store;
 pub mod transport;

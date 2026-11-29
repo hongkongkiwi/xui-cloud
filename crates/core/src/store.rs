@@ -107,6 +107,7 @@ pub trait Store: Send + Sync {
 #[derive(Debug, Clone)]
 pub struct UserRow {
     pub id: i64,
+    pub tenant_id: i64,
     pub username: String,
     pub password: String,
     pub login_epoch: i64,

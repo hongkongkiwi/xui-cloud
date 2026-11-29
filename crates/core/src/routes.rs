@@ -41,10 +41,10 @@ pub async fn login<S: Store, T: HttpTransport>(
         .user_by_name(username)
         .await?
         .ok_or(ApiError::Unauthorized)?;
-    if user.password != crate::auth::hash_password(&user.username, password) {
+    if !crate::auth::verify_password(password, &user.password) {
         return Err(ApiError::Unauthorized);
     }
-    let token = crate::auth::issue(ctx.session_secret, user.id, &user.username);
+    let token = crate::auth::issue(ctx.session_secret, user.id, user.tenant_id, &user.username);
     Ok(json!({ "username": user.username, "token": token }))
 }
 
