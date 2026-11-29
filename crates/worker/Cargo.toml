@@ -1,0 +1,20 @@
+[package]
+name = "xui-worker"
+description = "Cloudflare Workers adapter: D1 store, fetch transport, scheduled heartbeats"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+xui-core = { path = "../core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+sha2 = { workspace = true }
+worker = { version = "0.9", features = ["d1"] }
+wasm-bindgen = "0.2"

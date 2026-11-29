@@ -1,0 +1,26 @@
+[package]
+name = "xui-server"
+description = "Native Rust adapter: SQLite store, reqwest transport, Axum HTTP server (Docker)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "xui-server"
+path = "src/main.rs"
+
+[dependencies]
+xui-core = { path = "../core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+sha2 = { workspace = true }
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time"] }
+tower-http = { version = "0.6", features = ["fs", "trace"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "macros"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
