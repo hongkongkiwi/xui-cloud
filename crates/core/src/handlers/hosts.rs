@@ -45,6 +45,44 @@ pub async fn handle<S: Store, T: HttpTransport>(
                 .ok_or(ApiError::NotFound)?;
             serde_json::to_value(h).map_err(ApiError::from)
         }
+        ("hosts/raw", "GET") => {
+            let items = ctx.store.hosts(t).await?;
+            serde_json::to_value(items).map_err(ApiError::from)
+        }
+        (r, "GET") if r.starts_with("hosts/byInbound/") => {
+            let inbound_id = r["hosts/byInbound/".len()..]
+                .parse::<i64>()
+                .map_err(|_| ApiError::NotFound)?;
+            let ib = ctx.store.inbound(inbound_id).await?.ok_or(ApiError::NotFound)?;
+            if ib.tenant_id != t {
+                return Err(ApiError::NotFound);
+            }
+            // Hosts tagged with the inbound's tag serve that inbound.
+            let matching: Vec<_> = ctx
+                .store
+                .hosts(t)
+                .await?
+                .into_iter()
+                .filter(|h| h.tags.iter().any(|tag| tag == &ib.tag))
+                .collect();
+            serde_json::to_value(matching).map_err(ApiError::from)
+        }
+        ("hosts/reorder", "POST") => {
+            let ids = id_list(&b)?;
+            let hosts = ctx.store.hosts(t).await?;
+            let mut reordered = 0;
+            for (position, id) in ids.iter().enumerate() {
+                if let Some(mut h) = hosts.iter().find(|h| h.id == *id).cloned() {
+                    // Encode order in the remark suffix so no schema change is
+                    // needed; the list endpoint returns id order.
+                    h.remark = h.remark.trim_end_matches(|c: char| c == '#').to_string();
+                    h.remark.push_str(&format!("#{}", position + 1));
+                    ctx.store.host_update(&h).await?;
+                    reordered += 1;
+                }
+            }
+            Ok(json!({ "reordered": reordered, "__msg": "hosts reordered" }))
+        }
         ("hosts/add", "POST") => {
             let h = host_from(&b, t, 0)?;
             let id = ctx.store.host_create(&h).await?;

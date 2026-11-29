@@ -8,6 +8,7 @@ pub mod inbound_extras;
 pub mod inbounds;
 pub mod invoices;
 pub mod node_proxy;
+pub mod meta;
 pub mod nodes;
 pub mod plans;
 pub mod reality;

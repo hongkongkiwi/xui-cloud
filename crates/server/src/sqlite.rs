@@ -1395,6 +1395,111 @@ impl Store for SqliteStore {
         .await
     }
 
+    async fn outbound_subs(&self, tenant_id: i64) -> Result<Vec<OutboundSub>, ApiError> {
+        Ok(self
+            .rows(&format!(
+                "SELECT * FROM outbound_subs WHERE tenant_id={tenant_id} ORDER BY name"
+            ))
+            .await?
+            .iter()
+            .map(|r| OutboundSub {
+                id: i64c(r, "id"),
+                name: sc(r, "name"),
+                url: sc(r, "url"),
+                enabled: bc(r, "enabled"),
+                update_interval: i64c(r, "update_interval"),
+                last_fetch: i64c(r, "last_fetch"),
+                last_error: sc(r, "last_error"),
+                outbounds: serde_json::from_str(&sc(r, "outbounds"))
+                    .unwrap_or(serde_json::Value::Array(vec![])),
+            })
+            .collect())
+    }
+
+    async fn outbound_sub_put(&self, tenant_id: i64, sub: &OutboundSub) -> Result<i64, ApiError> {
+        self.exec(&format!(
+            "INSERT INTO outbound_subs (tenant_id,name,url,enabled,update_interval,outbounds) \
+             VALUES ({tenant_id},'{}','{}',{},{},'{}') \
+             ON CONFLICT(tenant_id,name) DO UPDATE SET url='{}', enabled={}, update_interval={}",
+            esc(&sub.name),
+            esc(&sub.url),
+            sub.enabled as i64,
+            sub.update_interval,
+            esc(&sub.outbounds.to_string()),
+            esc(&sub.url),
+            sub.enabled as i64,
+            sub.update_interval
+        ))
+        .await?;
+        Ok(self
+            .rows(&format!(
+                "SELECT id FROM outbound_subs WHERE tenant_id={tenant_id} AND name='{}'",
+                esc(&sub.name)
+            ))
+            .await?
+            .first()
+            .map(|r| i64c(r, "id"))
+            .unwrap_or(0))
+    }
+
+    async fn outbound_sub_delete(&self, tenant_id: i64, id: i64) -> Result<(), ApiError> {
+        self.exec(&format!(
+            "DELETE FROM outbound_subs WHERE tenant_id={tenant_id} AND id={id}"
+        ))
+        .await
+    }
+
+    async fn client_external_links(
+        &self,
+        tenant_id: i64,
+        email: &str,
+    ) -> Result<Vec<ClientExternalLink>, ApiError> {
+        Ok(self
+            .rows(&format!(
+                "SELECT * FROM client_external_links WHERE tenant_id={tenant_id} AND email='{}'",
+                esc(email)
+            ))
+            .await?
+            .iter()
+            .map(|r| ClientExternalLink {
+                id: i64c(r, "id"),
+                email: sc(r, "email"),
+                remark: sc(r, "remark"),
+                url: sc(r, "url"),
+            })
+            .collect())
+    }
+
+    async fn client_external_link_put(
+        &self,
+        tenant_id: i64,
+        email: &str,
+        remark: &str,
+        url: &str,
+    ) -> Result<i64, ApiError> {
+        self.exec(&format!(
+            "INSERT INTO client_external_links (tenant_id,email,remark,url) \
+             VALUES ({tenant_id},'{}','{}','{}') \
+             ON CONFLICT(tenant_id,email,url) DO UPDATE SET remark='{}'",
+            esc(email),
+            esc(remark),
+            esc(url),
+            esc(remark)
+        ))
+        .await?;
+        Ok(self
+            .rows(&format!(
+                "SELECT id FROM client_external_links WHERE tenant_id={tenant_id} \
+                 AND email='{}' AND url='{}'",
+                esc(email),
+                esc(url)
+            ))
+            .await?
+            .first()
+            .map(|r| i64c(r, "id"))
+            .unwrap_or(0))
+    }
+
     async fn api_keys(&self, tenant_id: i64) -> Result<Vec<ApiKey>, ApiError> {
         Ok(self
             .rows(&format!(

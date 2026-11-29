@@ -1263,6 +1263,109 @@ impl Store for D1Store {
         .await
     }
 
+    async fn outbound_subs(&self, tenant_id: i64) -> Result<Vec<OutboundSub>, ApiError> {
+        let rows = self
+            .all(
+                "SELECT * FROM outbound_subs WHERE tenant_id=?1 ORDER BY name",
+                vec![v(tenant_id)],
+            )
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|r| OutboundSub {
+                id: i64v(r, "id"),
+                name: strv(r, "name"),
+                url: strv(r, "url"),
+                enabled: boolv(r, "enabled"),
+                update_interval: i64v(r, "update_interval"),
+                last_fetch: i64v(r, "last_fetch"),
+                last_error: strv(r, "last_error"),
+                outbounds: serde_json::from_str::<Value>(&strv(r, "outbounds"))
+                    .unwrap_or(Value::Array(vec![])),
+            })
+            .collect())
+    }
+
+    async fn outbound_sub_put(&self, tenant_id: i64, sub: &OutboundSub) -> Result<i64, ApiError> {
+        self.exec(
+            "INSERT INTO outbound_subs (tenant_id,name,url,enabled,update_interval,outbounds) \
+             VALUES (?1,?2,?3,?4,?5,?6) ON CONFLICT(tenant_id,name) DO UPDATE SET \
+             url=?3, enabled=?4, update_interval=?5",
+            vec![
+                v(tenant_id),
+                s(&sub.name),
+                s(&sub.url),
+                v(sub.enabled as i64),
+                v(sub.update_interval),
+                s(&sub.outbounds.to_string()),
+            ],
+        )
+        .await?;
+        Ok(self
+            .all(
+                "SELECT id FROM outbound_subs WHERE tenant_id=?1 AND name=?2",
+                vec![v(tenant_id), s(&sub.name)],
+            )
+            .await?
+            .first()
+            .map(|r| i64v(r, "id"))
+            .unwrap_or(0))
+    }
+
+    async fn outbound_sub_delete(&self, tenant_id: i64, id: i64) -> Result<(), ApiError> {
+        self.exec(
+            "DELETE FROM outbound_subs WHERE tenant_id=?1 AND id=?2",
+            vec![v(tenant_id), v(id)],
+        )
+        .await
+    }
+
+    async fn client_external_links(
+        &self,
+        tenant_id: i64,
+        email: &str,
+    ) -> Result<Vec<ClientExternalLink>, ApiError> {
+        let rows = self
+            .all(
+                "SELECT * FROM client_external_links WHERE tenant_id=?1 AND email=?2",
+                vec![v(tenant_id), s(email)],
+            )
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|r| ClientExternalLink {
+                id: i64v(r, "id"),
+                email: strv(r, "email"),
+                remark: strv(r, "remark"),
+                url: strv(r, "url"),
+            })
+            .collect())
+    }
+
+    async fn client_external_link_put(
+        &self,
+        tenant_id: i64,
+        email: &str,
+        remark: &str,
+        url: &str,
+    ) -> Result<i64, ApiError> {
+        self.exec(
+            "INSERT INTO client_external_links (tenant_id,email,remark,url) VALUES (?1,?2,?3,?4) \
+             ON CONFLICT(tenant_id,email,url) DO UPDATE SET remark=?3",
+            vec![v(tenant_id), s(email), s(remark), s(url)],
+        )
+        .await?;
+        Ok(self
+            .all(
+                "SELECT id FROM client_external_links WHERE tenant_id=?1 AND email=?2 AND url=?3",
+                vec![v(tenant_id), s(email), s(url)],
+            )
+            .await?
+            .first()
+            .map(|r| i64v(r, "id"))
+            .unwrap_or(0))
+    }
+
     async fn api_keys(&self, tenant_id: i64) -> Result<Vec<ApiKey>, ApiError> {
         Ok(self
             .all(

@@ -95,6 +95,45 @@ pub async fn handle<S: Store, T: HttpTransport>(
             Ok(json!({ "__msg": "ips cleared" }))
         }
 
+        (r, "GET") if r.starts_with("clients/get/subId/") => {
+            let sub_id = r["clients/get/subId/".len()..].to_string();
+            match ctx.store.client_by_sub_id(t, &sub_id).await? {
+                Some(c) => serde_json::to_value(c).map_err(ApiError::from),
+                None => Ok(Value::Null),
+            }
+        }
+        (r, "GET") if r.starts_with("clients/get/tgId/") => {
+            let tg_id = r["clients/get/tgId/".len()..]
+                .parse::<i64>()
+                .map_err(|_| ApiError::NotFound)?;
+            let (clients, _) = ctx.store.clients(t, "", 0, 500).await?;
+            match clients.into_iter().find(|c| c.tg_id == tg_id) {
+                Some(c) => serde_json::to_value(c).map_err(ApiError::from),
+                None => Ok(Value::Null),
+            }
+        }
+        (r, "POST") if r.ends_with("/externalLinks") => {
+            let email = decode(&r["clients/".len()..].trim_end_matches("/externalLinks"));
+            if ctx.store.client(t, &email).await?.is_none() {
+                return Err(ApiError::NotFound);
+            }
+            let url = b
+                .get("url")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| ApiError::bad_request("url is required"))?;
+            let remark = b.get("remark").and_then(|v| v.as_str()).unwrap_or_default();
+            ctx.store
+                .client_external_link_put(t, &email, remark, url)
+                .await?;
+            let links = ctx.store.client_external_links(t, &email).await?;
+            serde_json::to_value(links).map_err(ApiError::from)
+        }
+        (r, "GET") if r.ends_with("/externalLinks") => {
+            let email = decode(&r["clients/".len()..].trim_end_matches("/externalLinks"));
+            let links = ctx.store.client_external_links(t, &email).await?;
+            serde_json::to_value(links).map_err(ApiError::from)
+        }
+
         // ---------------------------------------------------------- links
         (r, "GET") if r.starts_with("clients/links/") => {
             let email = decode(&r["clients/links/".len()..]);

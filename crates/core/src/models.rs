@@ -336,3 +336,27 @@ pub struct SubBalancer {
     pub strategy: String,
     pub targets: Vec<String>,
 }
+
+/// A remote outbound-proxy list a tenant can subscribe to.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutboundSub {
+    pub id: i64,
+    pub name: String,
+    pub url: String,
+    pub enabled: bool,
+    pub update_interval: i64,
+    pub last_fetch: i64,
+    pub last_error: String,
+    pub outbounds: serde_json::Value,
+}
+
+/// A share link a tenant attached to a client from outside the panel.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientExternalLink {
+    pub id: i64,
+    pub email: String,
+    pub remark: String,
+    pub url: String,
+}

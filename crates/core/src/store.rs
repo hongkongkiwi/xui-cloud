@@ -194,6 +194,24 @@ pub trait Store: Send + Sync {
     async fn sub_balancer_put(&self, tenant_id: i64, b: &SubBalancer) -> Result<i64, ApiError>;
     async fn sub_balancer_delete(&self, tenant_id: i64, id: i64) -> Result<(), ApiError>;
 
+    // --- outbound subscriptions & external links ---
+    async fn outbound_subs(&self, tenant_id: i64) -> Result<Vec<OutboundSub>, ApiError>;
+    async fn outbound_sub_put(&self, tenant_id: i64, s: &OutboundSub) -> Result<i64, ApiError>;
+    async fn outbound_sub_delete(&self, tenant_id: i64, id: i64) -> Result<(), ApiError>;
+
+    async fn client_external_links(
+        &self,
+        tenant_id: i64,
+        email: &str,
+    ) -> Result<Vec<ClientExternalLink>, ApiError>;
+    async fn client_external_link_put(
+        &self,
+        tenant_id: i64,
+        email: &str,
+        remark: &str,
+        url: &str,
+    ) -> Result<i64, ApiError>;
+
     // --- api keys ---
     async fn api_keys(&self, tenant_id: i64) -> Result<Vec<ApiKey>, ApiError>;
     async fn api_key_create(&self, key: &ApiKey, hash: &str) -> Result<i64, ApiError>;

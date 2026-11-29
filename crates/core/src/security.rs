@@ -147,3 +147,8 @@ pub fn random_hex(len: usize) -> String {
         .map(|b| format!("{b:02x}"))
         .collect()
 }
+
+/// CSPRNG bytes, surfaced so handlers never reach for a weaker source.
+pub fn random_bytes(len: usize) -> Vec<u8> {
+    crate::auth::random_bytes(len)
+}

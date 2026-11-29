@@ -51,16 +51,18 @@ pub async fn handle<S: Store, T: HttpTransport>(
             "server/getDb" => "panel/api/server/getDb",
             "server/xrayMetricsState" => "panel/api/server/xrayMetricsState",
             "server/xrayObservatory" => "panel/api/server/xrayObservatory",
+            "server/getXrayResult" | "getXrayResult" => "panel/api/server/getXrayResult",
+            "getOutboundsTraffic" => "panel/api/server/getOutboundsTraffic",
             "server/getWebCertFiles" => "panel/api/server/getWebCertFiles",
             r if r.starts_with("server/clientIps") => "panel/api/server/clientIps",
+            // Metric/history paths carry their own parameters; forward verbatim.
             r if r.starts_with("server/history/")
                 || r.starts_with("server/cpuHistory/")
                 || r.starts_with("server/overviewHistory/")
-                || r.starts_with("server/xrayMetricsHistory/") =>
+                || r.starts_with("server/xrayMetricsHistory/")
+                || r.starts_with("server/xrayObservatoryHistory/") =>
             {
-                return Err(ApiError::bad_request(
-                    "pass the metric/bucket path through unchanged",
-                ));
+                return client.node_get(&format!("panel/api/{r}")).await;
             }
             r => {
                 // Forward the route as-is; the node enforces its own scope.
@@ -121,7 +123,13 @@ pub async fn handle<S: Store, T: HttpTransport>(
                 .node_action(&format!("panel/api/{r}"), b.clone(), 120_000)
                 .await;
         }
-        _ => return Err(ApiError::NotFound),
+        r => {
+            // Anything else in this bucket is a node-local action this panel
+            // cannot perform itself: forward it and let the node decide.
+            return client
+                .node_action(&format!("panel/api/{r}"), b.clone(), 60_000)
+                .await;
+        }
     };
 
     let mut payload = b.clone();

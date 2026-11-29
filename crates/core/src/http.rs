@@ -195,6 +195,50 @@ async fn route<S: Store, T: HttpTransport>(
             crate::handlers::apikeys::handle(ctx, r, m, Some(&body)).await
         }
 
+        // descriptors and generators (must precede the generic prefixes)
+        // Descriptors, generators and panel-local metadata. Meta owns a known
+        // set; anything it declines falls through to the node proxy below.
+        (r, m)
+            if r == "openapi.json"
+                || r == "api-docs"
+                || r == "sponsors"
+                || r.starts_with("sponsors/logo/")
+                || r == "getDefaultJsonConfig"
+                || r.starts_with("setting/getDefaultJsonConfig")
+                || r == "getMigration"
+                || r.starts_with("server/getMigration")
+                || r == "getNewUUID"
+                || r.starts_with("server/getNewUUID")
+                || r == "getNewVlessEnc"
+                || r.starts_with("server/getNewVlessEnc")
+                || r == "getNewX25519Cert"
+                || r.starts_with("server/getNewX25519Cert")
+                || r.starts_with("server/getNewmldsa65")
+                || r == "getNewmldsa65"
+                || r.starts_with("server/getNewmlkem768")
+                || r == "getNewmlkem768"
+                || r == "getTwoFactorEnable"
+                || r == "defaultSettings"
+                || r.starts_with("setting/defaultSettings")
+                || r == "validateRegex"
+                || r.starts_with("setting/validateRegex")
+                || r == "tgBotCapabilities"
+                || r.starts_with("setting/tgBotCapabilities")
+                || r == "attachCandidates"
+                || r.starts_with("clients/attachCandidates")
+                || r.starts_with("happLink/")
+                || r.starts_with("clients/happLink/")
+                || r.starts_with("clients/updateTraffic/")
+                || r.starts_with("outbound-subs")
+                || r.starts_with("xray/outbound-subs")
+                || r == "balancerStatus"
+                || r == "balancerOverride"
+                || r.starts_with("xray/balancerStatus")
+                || r.starts_with("xray/balancerOverride") =>
+        {
+            crate::handlers::meta::handle(ctx, r, m, Some(&body)).await
+        }
+
         // node-local actions a control plane can only proxy
         (r, m) if r.starts_with("server/logs/")
             || r.starts_with("server/xraylogs/")
@@ -215,6 +259,33 @@ async fn route<S: Store, T: HttpTransport>(
             || r.starts_with("server/installXray")
             || r == "server/updatePanel"
             || r == "server/setUpdateChannel"
+            || r == "nodes/certFingerprint"
+            || r.starts_with("nodes/webCert/")
+            || r.starts_with("nodes/history/")
+            || r.starts_with("geodata/")
+            || r.starts_with("server/geodata/")
+            || r.starts_with("xray/geodata/")
+            || r.starts_with("xray/")
+            || r.starts_with("server/history/")
+            || r.starts_with("server/cpuHistory/")
+            || r.starts_with("server/overviewHistory/")
+            || r.starts_with("server/xrayMetricsHistory/")
+            || r.starts_with("server/xrayObservatoryHistory/")
+            || r == "getOutboundsTraffic"
+            || r == "resetOutboundsTraffic"
+            || r == "getXrayResult"
+            || r == "server/getXrayResult"
+            || r == "routeTest"
+            || r == "testOutbound"
+            || r == "testOutbounds"
+            || r == "testDiscord"
+            || r == "testWechat"
+            || r == "backuptotgbot"
+            || r.starts_with("warp/")
+            || r.starts_with("pia/")
+            || r.starts_with("nord/")
+            || r.starts_with("getNewEchCert")
+            || r.starts_with("xrayObservatoryHistory/")
             || r.starts_with("server/scanRealityTarget")
             || r.starts_with("server/getNew")
             || r.starts_with("server/getWebCertFiles")
