@@ -1175,6 +1175,226 @@ impl Store for SqliteStore {
         .await
     }
 
+    async fn hwids(&self, tenant_id: i64, email: &str) -> Result<Vec<ClientHwid>, ApiError> {
+        Ok(self
+            .rows(&format!(
+                "SELECT email, hwid, blocked, created_at FROM client_hwids \
+                 WHERE tenant_id={tenant_id} AND email='{}' ORDER BY created_at",
+                esc(email)
+            ))
+            .await?
+            .iter()
+            .map(|r| ClientHwid {
+                email: sc(r, "email"),
+                hwid: sc(r, "hwid"),
+                blocked: bc(r, "blocked"),
+                created_at: i64c(r, "created_at"),
+            })
+            .collect())
+    }
+
+    async fn hwid_add(&self, tenant_id: i64, email: &str, hwid: &str) -> Result<(), ApiError> {
+        self.exec(&format!(
+            "INSERT OR IGNORE INTO client_hwids (tenant_id,email,hwid,created_at) \
+             VALUES ({tenant_id},'{}','{}',{})",
+            esc(email),
+            esc(hwid),
+            now()
+        ))
+        .await
+    }
+
+    async fn hwid_delete(&self, tenant_id: i64, email: &str, hwid: &str) -> Result<(), ApiError> {
+        self.exec(&format!(
+            "DELETE FROM client_hwids WHERE tenant_id={tenant_id} AND email='{}' AND hwid='{}'",
+            esc(email),
+            esc(hwid)
+        ))
+        .await
+    }
+
+    async fn hwid_block(
+        &self,
+        tenant_id: i64,
+        email: &str,
+        hwid: &str,
+        blocked: bool,
+    ) -> Result<(), ApiError> {
+        self.exec(&format!(
+            "UPDATE client_hwids SET blocked={} WHERE tenant_id={tenant_id} AND email='{}' \
+             AND hwid='{}'",
+            blocked as i64,
+            esc(email),
+            esc(hwid)
+        ))
+        .await
+    }
+
+    async fn wireguard_devices(
+        &self,
+        tenant_id: i64,
+        email: &str,
+    ) -> Result<Vec<WireguardDevice>, ApiError> {
+        Ok(self
+            .rows(&format!(
+                "SELECT * FROM wireguard_devices WHERE tenant_id={tenant_id} AND email='{}'",
+                esc(email)
+            ))
+            .await?
+            .iter()
+            .map(|r| WireguardDevice {
+                id: i64c(r, "id"),
+                email: sc(r, "email"),
+                public_key: sc(r, "public_key"),
+                address: sc(r, "address"),
+                inbound_id: i64c(r, "inbound_id"),
+                last_handshake: i64c(r, "last_handshake"),
+                created_at: i64c(r, "created_at"),
+            })
+            .collect())
+    }
+
+    async fn wireguard_device_delete(
+        &self,
+        tenant_id: i64,
+        _email: &str,
+        id: i64,
+    ) -> Result<(), ApiError> {
+        self.exec(&format!(
+            "DELETE FROM wireguard_devices WHERE tenant_id={tenant_id} AND id={id}"
+        ))
+        .await
+    }
+
+    async fn client_ips(&self, tenant_id: i64, email: &str) -> Result<Vec<ClientIp>, ApiError> {
+        Ok(self
+            .rows(&format!(
+                "SELECT email, ip, last_seen FROM client_ips WHERE tenant_id={tenant_id} \
+                 AND email='{}' ORDER BY last_seen DESC",
+                esc(email)
+            ))
+            .await?
+            .iter()
+            .map(|r| ClientIp {
+                email: sc(r, "email"),
+                ip: sc(r, "ip"),
+                last_seen: i64c(r, "last_seen"),
+            })
+            .collect())
+    }
+
+    async fn client_ips_put(
+        &self,
+        tenant_id: i64,
+        email: &str,
+        ip: &str,
+        last_seen: i64,
+    ) -> Result<(), ApiError> {
+        self.exec(&format!(
+            "INSERT INTO client_ips (tenant_id,email,ip,last_seen) \
+             VALUES ({tenant_id},'{}','{}',{last_seen}) \
+             ON CONFLICT(tenant_id,email,ip) DO UPDATE SET last_seen={last_seen}",
+            esc(email),
+            esc(ip)
+        ))
+        .await
+    }
+
+    async fn client_ips_clear(&self, tenant_id: i64, email: &str) -> Result<(), ApiError> {
+        self.exec(&format!(
+            "DELETE FROM client_ips WHERE tenant_id={tenant_id} AND email='{}'",
+            esc(email)
+        ))
+        .await
+    }
+
+    async fn reality_watchers(&self, tenant_id: i64) -> Result<Vec<RealityWatcher>, ApiError> {
+        Ok(self
+            .rows(&format!(
+                "SELECT inbound_id,target,enabled,status,last_check FROM reality_watchers \
+                 WHERE tenant_id={tenant_id}"
+            ))
+            .await?
+            .iter()
+            .map(|r| RealityWatcher {
+                inbound_id: i64c(r, "inbound_id"),
+                target: sc(r, "target"),
+                enabled: bc(r, "enabled"),
+                status: sc(r, "status"),
+                last_check: i64c(r, "last_check"),
+            })
+            .collect())
+    }
+
+    async fn reality_put(&self, tenant_id: i64, w: &RealityWatcher) -> Result<(), ApiError> {
+        self.exec(&format!(
+            "INSERT INTO reality_watchers (tenant_id,inbound_id,target,enabled,status,last_check) \
+             VALUES ({tenant_id},{},'{}',{},'{}',{}) \
+             ON CONFLICT(tenant_id,inbound_id) DO UPDATE SET target='{}', enabled={}, \
+             status='{}', last_check={}",
+            w.inbound_id,
+            esc(&w.target),
+            w.enabled as i64,
+            esc(&w.status),
+            w.last_check,
+            esc(&w.target),
+            w.enabled as i64,
+            esc(&w.status),
+            w.last_check
+        ))
+        .await
+    }
+
+    async fn sub_balancers(&self, tenant_id: i64) -> Result<Vec<SubBalancer>, ApiError> {
+        Ok(self
+            .rows(&format!(
+                "SELECT * FROM sub_balancers WHERE tenant_id={tenant_id} ORDER BY tag"
+            ))
+            .await?
+            .iter()
+            .map(|r| SubBalancer {
+                id: i64c(r, "id"),
+                tag: sc(r, "tag"),
+                strategy: sc(r, "strategy"),
+                targets: serde_json::from_str(&sc(r, "targets")).unwrap_or_default(),
+            })
+            .collect())
+    }
+
+    async fn sub_balancer_put(
+        &self,
+        tenant_id: i64,
+        b: &SubBalancer,
+    ) -> Result<i64, ApiError> {
+        self.exec(&format!(
+            "INSERT INTO sub_balancers (tenant_id,tag,strategy,targets) \
+             VALUES ({tenant_id},'{}','{}','{}') \
+             ON CONFLICT(tenant_id,tag) DO UPDATE SET strategy='{}', targets='{}'",
+            esc(&b.tag),
+            esc(&b.strategy),
+            esc(&serde_json::to_string(&b.targets).unwrap_or_else(|_| "[]".into())),
+            esc(&b.strategy),
+            esc(&serde_json::to_string(&b.targets).unwrap_or_else(|_| "[]".into()))
+        ))
+        .await?;
+        Ok(self
+            .rows(&format!(
+                "SELECT id FROM sub_balancers WHERE tenant_id={tenant_id} AND tag='{}'",
+                esc(&b.tag)
+            ))
+            .await?
+            .first()
+            .map(|r| i64c(r, "id"))
+            .unwrap_or(0))
+    }
+
+    async fn sub_balancer_delete(&self, tenant_id: i64, id: i64) -> Result<(), ApiError> {
+        self.exec(&format!(
+            "DELETE FROM sub_balancers WHERE tenant_id={tenant_id} AND id={id}"
+        ))
+        .await
+    }
+
     async fn api_keys(&self, tenant_id: i64) -> Result<Vec<ApiKey>, ApiError> {
         Ok(self
             .rows(&format!(

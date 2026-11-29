@@ -283,3 +283,56 @@ pub struct RemoteInboundOption {
     pub protocol: String,
     pub port: i64,
 }
+
+/// A hardware identifier seen for a client.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientHwid {
+    pub email: String,
+    pub hwid: String,
+    pub blocked: bool,
+    pub created_at: i64,
+}
+
+/// A WireGuard peer bound to a client.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WireguardDevice {
+    pub id: i64,
+    pub email: String,
+    pub public_key: String,
+    pub address: String,
+    pub inbound_id: i64,
+    pub last_handshake: i64,
+    pub created_at: i64,
+}
+
+/// An observed client source address.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientIp {
+    pub email: String,
+    pub ip: String,
+    pub last_seen: i64,
+}
+
+/// A target watched to confirm a Reality inbound's camouflage host is alive.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RealityWatcher {
+    pub inbound_id: i64,
+    pub target: String,
+    pub enabled: bool,
+    pub status: String,
+    pub last_check: i64,
+}
+
+/// A subscription load balancer over outbound tags.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubBalancer {
+    pub id: i64,
+    pub tag: String,
+    pub strategy: String,
+    pub targets: Vec<String>,
+}

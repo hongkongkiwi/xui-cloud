@@ -153,6 +153,47 @@ pub trait Store: Send + Sync {
     ) -> Result<Option<UsageSnapshot>, ApiError>;
     async fn usage_put(&self, u: &UsageSnapshot) -> Result<(), ApiError>;
 
+    // --- hardware ids, wireguard, ips, reality, balancers ---
+    async fn hwids(&self, tenant_id: i64, email: &str) -> Result<Vec<ClientHwid>, ApiError>;
+    async fn hwid_add(&self, tenant_id: i64, email: &str, hwid: &str) -> Result<(), ApiError>;
+    async fn hwid_delete(&self, tenant_id: i64, email: &str, hwid: &str) -> Result<(), ApiError>;
+    async fn hwid_block(
+        &self,
+        tenant_id: i64,
+        email: &str,
+        hwid: &str,
+        blocked: bool,
+    ) -> Result<(), ApiError>;
+
+    async fn wireguard_devices(
+        &self,
+        tenant_id: i64,
+        email: &str,
+    ) -> Result<Vec<WireguardDevice>, ApiError>;
+    async fn wireguard_device_delete(
+        &self,
+        tenant_id: i64,
+        email: &str,
+        id: i64,
+    ) -> Result<(), ApiError>;
+
+    async fn client_ips(&self, tenant_id: i64, email: &str) -> Result<Vec<ClientIp>, ApiError>;
+    async fn client_ips_put(
+        &self,
+        tenant_id: i64,
+        email: &str,
+        ip: &str,
+        last_seen: i64,
+    ) -> Result<(), ApiError>;
+    async fn client_ips_clear(&self, tenant_id: i64, email: &str) -> Result<(), ApiError>;
+
+    async fn reality_watchers(&self, tenant_id: i64) -> Result<Vec<RealityWatcher>, ApiError>;
+    async fn reality_put(&self, tenant_id: i64, w: &RealityWatcher) -> Result<(), ApiError>;
+
+    async fn sub_balancers(&self, tenant_id: i64) -> Result<Vec<SubBalancer>, ApiError>;
+    async fn sub_balancer_put(&self, tenant_id: i64, b: &SubBalancer) -> Result<i64, ApiError>;
+    async fn sub_balancer_delete(&self, tenant_id: i64, id: i64) -> Result<(), ApiError>;
+
     // --- api keys ---
     async fn api_keys(&self, tenant_id: i64) -> Result<Vec<ApiKey>, ApiError>;
     async fn api_key_create(&self, key: &ApiKey, hash: &str) -> Result<i64, ApiError>;

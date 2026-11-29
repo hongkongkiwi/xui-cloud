@@ -228,7 +228,7 @@ async fn push_delete<S: Store, T: HttpTransport>(
     Ok(())
 }
 
-fn client_from(b: &Value, email: &str) -> Client {
+pub(crate) fn client_from(b: &Value, email: &str) -> Client {
     let num = |k: &str| b.get(k).and_then(|v| v.as_i64()).unwrap_or(0);
     let s = |k: &str| b.get(k).and_then(|v| v.as_str()).map(str::to_string);
     Client {

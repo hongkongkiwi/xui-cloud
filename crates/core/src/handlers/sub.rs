@@ -74,6 +74,48 @@ pub async fn handle<S: Store, T: HttpTransport>(
     }))
 }
 
+/// Share links for one client, used by the client-links endpoint.
+pub async fn links_for<S: Store, T: HttpTransport>(
+    ctx: &Ctx<'_, S, T>,
+    client: &Client,
+) -> Result<Value, ApiError> {
+    let mut links = Vec::new();
+    for inbound_id in ctx
+        .store
+        .client_inbound_ids(ctx.tenant_id, &client.email)
+        .await?
+    {
+        let Some(ib) = ctx.store.inbound(inbound_id).await? else {
+            continue;
+        };
+        if ib.tenant_id != ctx.tenant_id || !ib.enable || ib.exclude_from_sub {
+            continue;
+        }
+        let (addr, port, sni) = resolve_address(ctx, &ib).await?;
+        if let Some(link) = share_link(&ib, client, &addr, port, &sni) {
+            links.push(link);
+        }
+    }
+    links.sort();
+    let payload = links.join("\n");
+    Ok(json!({
+        "email": client.email,
+        "links": links,
+        "content": payload,
+        "base64": base64(payload.as_bytes()),
+    }))
+}
+
+/// One share link for a specific inbound and client.
+pub async fn link_for_inbound<S: Store, T: HttpTransport>(
+    ctx: &Ctx<'_, S, T>,
+    ib: &Inbound,
+    client: &Client,
+) -> Result<Option<String>, ApiError> {
+    let (addr, port, sni) = resolve_address(ctx, ib).await?;
+    Ok(share_link(ib, client, &addr, port, &sni))
+}
+
 /// Pick the address a client should dial: a matching host rule, else the
 /// inbound's own listen address. A loopback listen is never advertised.
 async fn resolve_address<S: Store, T: HttpTransport>(

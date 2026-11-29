@@ -257,6 +257,43 @@ impl<'a, T: HttpTransport> NodeClient<'a, T> {
             .unwrap_or_default())
     }
 
+    /// Traffic snapshot as the node reports it.
+    pub async fn client_traffics(&self) -> Result<serde_json::Value, ApiError> {
+        self.call(
+            "POST",
+            "panel/api/inbounds/pushClientTraffics",
+            Some(serde_json::json!({})),
+            20_000,
+        )
+        .await
+    }
+
+    /// Node-local actions a control plane can only proxy, never perform.
+    pub async fn node_action(
+        &self,
+        path: &str,
+        body: serde_json::Value,
+        timeout_ms: u64,
+    ) -> Result<serde_json::Value, ApiError> {
+        self.call("POST", path, Some(body), timeout_ms).await
+    }
+
+    pub async fn node_get(&self, path: &str) -> Result<serde_json::Value, ApiError> {
+        self.call("GET", path, None, 20_000).await
+    }
+
+    pub async fn restart_panel(&self) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .call(
+                "POST",
+                "panel/api/setting/restartPanel",
+                Some(serde_json::json!({})),
+                15_000,
+            )
+            .await?;
+        Ok(())
+    }
+
     pub async fn reset_client_traffic(&self, email: &str) -> Result<(), ApiError> {
         let _: serde_json::Value = self
             .call(

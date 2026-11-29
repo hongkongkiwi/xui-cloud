@@ -195,12 +195,60 @@ async fn route<S: Store, T: HttpTransport>(
             crate::handlers::apikeys::handle(ctx, r, m, Some(&body)).await
         }
 
-        // collections
+        // node-local actions a control plane can only proxy
+        (r, m) if r.starts_with("server/logs/")
+            || r.starts_with("server/xraylogs/")
+            || r.starts_with("server/amneziawglogs/")
+            || r == "server/networkInterfaces"
+            || r == "server/descendants"
+            || r == "server/getConfigJson"
+            || r == "server/getXrayVersion"
+            || r == "server/getPanelUpdateInfo"
+            || r == "server/getUpdateStatus"
+            || r == "server/fail2banStatus"
+            || r == "server/getDb"
+            || r == "server/xrayMetricsState"
+            || r == "server/xrayObservatory"
+            || r == "server/restartXrayService"
+            || r == "server/stopXrayService"
+            || r.starts_with("server/updateGeofile")
+            || r.starts_with("server/installXray")
+            || r == "server/updatePanel"
+            || r == "server/setUpdateChannel"
+            || r.starts_with("server/scanRealityTarget")
+            || r.starts_with("server/getNew")
+            || r.starts_with("server/getWebCertFiles")
+            || r.starts_with("server/getCertHash")
+            || r.starts_with("server/getRemoteCertHash")
+            || r.starts_with("server/clientIps")
+            || r.starts_with("setting/test")
+            || r == "setting/restartPanel"
+            || r.starts_with("server/importDB") =>
+        {
+            crate::handlers::node_proxy::handle(ctx, r, m, Some(&body)).await
+        }
+
+        // reality watchers and sub balancers
+        (r, m) if r.starts_with("reality/") || r == "reality/test" || r.starts_with("subBalancers") => {
+            crate::handlers::reality::handle(ctx, r, m, Some(&body)).await
+        }
+
+        // collections, most specific first
         (r, m) if r.starts_with("inbounds") => {
-            crate::handlers::inbounds::handle(ctx, r, m, Some(&body)).await
+            match crate::handlers::inbound_extras::handle(ctx, r, m, Some(&body)).await {
+                Err(ApiError::NotFound) => {
+                    crate::handlers::inbounds::handle(ctx, r, m, Some(&body)).await
+                }
+                other => other,
+            }
         }
         (r, m) if r.starts_with("clients") => {
-            crate::handlers::clients::handle(ctx, r, m, Some(&body)).await
+            match crate::handlers::client_extras::handle(ctx, r, m, Some(&body)).await {
+                Err(ApiError::NotFound) => {
+                    crate::handlers::clients::handle(ctx, r, m, Some(&body)).await
+                }
+                other => other,
+            }
         }
         (r, m) if r.starts_with("hosts") => {
             crate::handlers::hosts::handle(ctx, r, m, Some(&body)).await
