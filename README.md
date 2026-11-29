@@ -1,36 +1,83 @@
 # xui-cloud
 
-Serverless **Rust control panel** for [3x-ui](https://github.com/MHSanaei/3x-ui) / Xray nodes, running on **Cloudflare Workers + D1**.
+Multi-tenant **control panel** for Xray / 3x-ui nodes, written in Rust, that
+runs on **Cloudflare Workers** or as a **Docker container**.
 
-> This panel hosts **no proxy node of its own**. It is the *control plane* only: it stores node definitions, credentials, inbounds and client records, and drives remote 3x-ui nodes over their HTTP API (`/panel/api/*`).
+It hosts no proxy node of its own. It is the control plane: it stores tenants,
+plans, nodes, inbounds and clients, drives nodes over HTTP, meters usage and
+bills for access. A Workers deployment *always* needs at least one node; a
+Docker deployment can additionally manage a co-located Xray core.
 
-## Why
+> Clean-room implementation. The `/panel/api/*` wire contract is kept
+> compatible with 3x-ui as an interoperability target; no 3x-ui source is
+> included. Licensed Apache-2.0 — see `NOTICE`.
 
-3x-ui is a Go binary that must run on each node. The panel — the part you actually operate daily — is a stateless CRUD + polling layer over a database and a set of remote node APIs. That layer fits a Worker perfectly: no server to keep alive, no node to patch, global edge latency.
+## Two targets, one behavior
 
-## Status
+| Target | Artifact | Store | Transport | Local Xray |
+|---|---|---|---|---|
+| Cloudflare Workers | `xui-worker` (wasm) | D1 | `fetch` | no — node required |
+| Docker | `xui-server` (Axum) | SQLite | `reqwest` | optional |
 
-Early foundation. What exists today:
+Both share `crates/core`: models, the `Store`/`HttpTransport` traits and the
+route handlers. A request goes through one `dispatch`, so the targets cannot
+drift apart.
 
-- `worker` + `d1` toolchain building to `wasm32-unknown-unknown`
-- D1 schema mirroring the 3x-ui control-plane tables (`nodes`, `inbounds`, `client_traffics`, `hosts`, `settings`, `api_tokens`, `users`)
-- Cookie-session auth + API tokens (`/api/auth/*`)
-- Node CRUD and node probing (`/api/nodes/*`)
-- Node RPC client replacing 3x-ui's `runtime.Remote`: HTTPS + `Authorization: Bearer`, `{"success","msg","obj"}` envelope
-- Scheduled heartbeat across enabled nodes
+```
+crates/core    models, traits, handlers, billing, security, auth
+crates/worker  D1 store, fetch transport, crons
+crates/server  SQLite store, reqwest transport, Axum edge, Dockerfile
+crates/mcp     MCP server over the compatibility API
+```
 
-Routes for inbounds, clients, hosts, groups, server stats, settings and subscriptions are stubbed and being ported.
+## What works today
 
-## Design
+- **Auth**: Argon2id passwords, HMAC-SHA256 session tokens, HttpOnly cookies,
+  hashed API keys (prefix-only readback), tenant-scoped bearer auth.
+- **Nodes**: CRUD, enable, probe, heartbeat (cron on Workers, on demand on the
+  server), remote inbound options, restart Xray.
+- **Inbounds**: list/get/add/import/partial update/delete, enable, traffic
+  reset, pushed to the owning node.
+- **Clients**: list/search/get/add/update/delete, attach/detach, traffic
+  read/reset, online list; pushes scoped to the inbounds a client is on.
+- **Tenancy & billing**: tenants, plans, subscriptions, invoices, usage
+  snapshots, API keys. Subscribing invoices the first period immediately;
+  plan limits are enforced on node, inbound, client and tenant creation.
+- **MCP**: 10 tools over stdio JSON-RPC for agents, scoped by API key.
 
-3x-ui already models this seam as `runtime.Runtime`: a `Local` implementation (gRPC to a co-located Xray) and a `Remote` implementation (HTTP to a node). A panel-only port **deletes `Local` entirely** and keeps only the remote transport, so the port is a strict subset, not a reimplementation of Xray.
+Not yet ported: hosts and client groups, panel settings and Telegram/SMTP/
+WeChat integrations, subscription link rendering, WireGuard/HWID endpoints,
+and the 3x-ui dashboard UI itself.
 
-## Security
+## Quick start (Docker)
 
-Argon2id password hashing, HMAC-SHA256 sessions, hashed API keys, strict
-CSP/HSTS headers, body caps and rate limits. See [docs/security.md](docs/security.md);
-`crates/core/tests/security.rs` proves the primitives.
+```bash
+SESSION_SECRET=$(openssl rand -hex 32) docker compose up --build
+```
+
+Serve the API at `http://localhost:2053/panel/api/...`. Seed a tenant and user
+with `cargo run -p xui-server --example hashpw -- '<password>'`.
+
+## Quick start (Cloudflare)
+
+```bash
+wrangler d1 create xui-cloud          # put the id in wrangler.toml
+wrangler d1 migrations apply xui-cloud
+wrangler secret put SESSION_SECRET
+wrangler deploy
+```
+
+## Development
+
+```bash
+cargo build -p xui-server                                   # native binary
+cargo build -p xui-worker --target wasm32-unknown-unknown    # wasm module
+cargo test --workspace                                       # native tests
+```
+
+Docs: [architecture](docs/architecture.md), [API contract](docs/api.md),
+[security](docs/security.md).
 
 ## License
 
-GPL-3.0. This is a derivative work of [MHSanaei/3x-ui](https://github.com/MHSanaei/3x-ui) (GPL-3.0); the Rust implementation is a port of its control panel behavior.
+Apache-2.0. See `NOTICE` for the compatibility and GPL boundary.
