@@ -2624,6 +2624,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "xui-mcp"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "xui-core",
+]
+
+[[package]]
 name = "xui-server"
 version = "0.1.0"
 dependencies = [
