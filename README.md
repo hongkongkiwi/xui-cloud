@@ -45,9 +45,17 @@ crates/mcp     MCP server over the compatibility API
   plan limits are enforced on node, inbound, client and tenant creation.
 - **MCP**: 10 tools over stdio JSON-RPC for agents, scoped by API key.
 
-Not yet ported: hosts and client groups, panel settings and Telegram/SMTP/
-WeChat integrations, subscription link rendering, WireGuard/HWID endpoints,
-and the 3x-ui dashboard UI itself.
+- **Hosts & groups**: host rules with tags and bulk ops; groups with rename,
+  member management and group-wide traffic reset.
+- **Settings**: read/write with credential redaction; API tokens; local-panel
+  actions declined explicitly rather than faked.
+- **Subscriptions**: `panel/api/sub/:subId` renders vless/trojan/shadowsocks
+  links plus the base64 payload, resolving the public host rule and never
+  advertising a loopback listen.
+
+Not yet ported: Telegram/SMTP/WeChat integrations, WireGuard and HWID
+endpoints, the Xray/WARP/PIA outbound proxy actions, and the 3x-ui dashboard
+UI itself.
 
 ## Quick start (Docker)
 
