@@ -15,6 +15,7 @@ pub mod auth;
 pub mod billing;
 pub mod error;
 pub mod handlers;
+pub mod http;
 pub mod models;
 pub mod routes;
 pub mod security;

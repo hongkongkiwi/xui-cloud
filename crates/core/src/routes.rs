@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use crate::error::ApiError;
 use crate::models::*;
 use crate::store::{Store, UserRow};
+
 use crate::transport::{HttpTransport, NodeClient};
 
 /// Everything a handler may touch.

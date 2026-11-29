@@ -1,10 +1,13 @@
 pub mod apikeys;
+pub mod billing;
 pub mod clients;
 pub mod groups;
 pub mod hosts;
 pub mod inbounds;
 pub mod invoices;
+pub mod nodes;
 pub mod plans;
+pub mod server;
 pub mod settings;
 pub mod sub;
 pub mod subscriptions;

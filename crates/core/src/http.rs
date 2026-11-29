@@ -1,0 +1,227 @@
+//! Minimal request/response types shared by both adapters.
+//!
+//! Axum and Workers both translate their native types into these, call
+//! `dispatch`, and translate the result back. That is what keeps the two
+//! deployment targets behaviorally identical.
+
+use serde_json::Value;
+
+use crate::error::ApiError;
+use crate::routes::Ctx;
+use crate::store::Store;
+use crate::transport::HttpTransport;
+
+#[derive(Debug, Clone)]
+pub struct ApiRequest {
+    pub method: String,
+    /// Path relative to the panel prefix, e.g. `nodes/list`.
+    pub route: String,
+    pub body: Option<Value>,
+    /// Verified caller, if any.
+    pub session: Option<crate::auth::Session>,
+    /// Tenant resolved from a session or API key.
+    pub tenant_id: Option<i64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ApiResponse {
+    pub status: u16,
+    pub body: Value,
+}
+
+impl ApiResponse {
+    pub fn ok(obj: Value) -> Self {
+        Self {
+            status: 200,
+            body: serde_json::json!({ "success": true, "msg": "", "obj": obj }),
+        }
+    }
+
+    pub fn msg(msg: impl Into<String>, obj: Value) -> Self {
+        let msg: String = msg.into();
+        Self {
+            status: 200,
+            body: serde_json::json!({ "success": true, "msg": msg, "obj": obj }),
+        }
+    }
+
+    pub fn fail(status: u16, msg: impl Into<String>) -> Self {
+        let msg: String = msg.into();
+        Self {
+            status,
+            body: serde_json::json!({ "success": false, "msg": msg }),
+        }
+    }
+}
+
+impl From<ApiError> for ApiResponse {
+    fn from(e: ApiError) -> Self {
+        let status = match e {
+            ApiError::Unauthorized => 401,
+            ApiError::NotFound => 404,
+            ApiError::Conflict(_) => 409,
+            ApiError::BadRequest(_) => 400,
+            ApiError::Storage(_) | ApiError::Node(_) => 502,
+        };
+        ApiResponse::fail(status, e.to_string())
+    }
+}
+
+/// Route one API call to its handler. Auth is required for everything except
+/// login/logout/session.
+pub async fn dispatch<S: Store, T: HttpTransport>(
+    ctx: &Ctx<'_, S, T>,
+    req: ApiRequest,
+) -> ApiResponse {
+    let open = matches!(
+        req.route.as_str(),
+        "login" | "logout" | "session" | "csrf-token"
+    );
+
+    if !open && req.tenant_id.is_none() {
+        return ApiResponse::from(ApiError::Unauthorized);
+    }
+    let tenant_id = req.tenant_id.unwrap_or(0);
+
+    let result = route(ctx, req, tenant_id).await;
+    match result {
+        Ok(v) => {
+            if let Some(msg) = v.get("__msg").and_then(|m| m.as_str()) {
+                let mut obj = v.clone();
+                if let Some(o) = obj.as_object_mut() {
+                    o.remove("__msg");
+                }
+                ApiResponse::msg(msg, obj)
+            } else {
+                ApiResponse::ok(v)
+            }
+        }
+        Err(e) => ApiResponse::from(e),
+    }
+}
+
+async fn route<S: Store, T: HttpTransport>(
+    ctx: &Ctx<'_, S, T>,
+    req: ApiRequest,
+    tenant_id: i64,
+) -> Result<Value, ApiError> {
+    let r = req.route.as_str();
+    let body = req.body.clone().unwrap_or(Value::Null);
+    let method = req.method.to_uppercase();
+
+    match (r, method.as_str()) {
+        ("login", "POST") => {
+            let username = body.get("username").and_then(|v| v.as_str()).unwrap_or("");
+            let password = body.get("password").and_then(|v| v.as_str()).unwrap_or("");
+            crate::routes::login(ctx, username, password).await
+        }
+        ("session", "GET") => match &req.session {
+            Some(s) => Ok(serde_json::json!({ "username": s.username, "exp": s.exp })),
+            None => Err(ApiError::Unauthorized),
+        },
+        ("logout", "POST") => Ok(Value::Null),
+
+        // nodes
+        ("nodes/list", "GET") | ("nodes", "GET") => {
+            let nodes = ctx.store.nodes_for(tenant_id).await?;
+            Ok(Value::Array(nodes.iter().map(|n| n.view()).collect()))
+        }
+        (r, "GET") if r.starts_with("nodes/get/") => {
+            let id = id_from(r, "nodes/get/")?;
+            let n = ctx.store.node(id).await?.ok_or(ApiError::NotFound)?;
+            if n.tenant_id != tenant_id {
+                return Err(ApiError::NotFound);
+            }
+            Ok(n.view())
+        }
+        ("nodes/add", "POST") => crate::handlers::nodes::create(ctx, tenant_id, &body).await,
+        (r, "POST") if r.starts_with("nodes/update/") => {
+            let id = id_from(r, "nodes/update/")?;
+            let n = crate::routes::node_apply_patch(ctx, id, &body).await?;
+            Ok(n.view())
+        }
+        (r, "POST") if r.starts_with("nodes/del/") => {
+            let id = id_from(r, "nodes/del/")?;
+            ctx.store.node_delete(id).await?;
+            Ok(Value::Null)
+        }
+        (r, "POST") if r.starts_with("nodes/setEnable/") => {
+            let id = id_from(r, "nodes/setEnable/")?;
+            let enable = body.get("enable").and_then(|v| v.as_bool()).unwrap_or(false);
+            ctx.store.node_set_enable(id, enable).await?;
+            Ok(Value::Null)
+        }
+        ("nodes/test", "POST") => {
+            let id = body.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
+            crate::routes::node_probe(ctx, id).await
+        }
+        (r, "POST") if r.starts_with("nodes/probe/") => {
+            let id = id_from(r, "nodes/probe/")?;
+            crate::routes::node_probe(ctx, id).await
+        }
+        (r, "POST") if r.starts_with("nodes/restartXray/") => {
+            let id = id_from(r, "nodes/restartXray/")?;
+            crate::handlers::nodes::restart_xray(ctx, tenant_id, id).await
+        }
+        (r, "POST") if r.starts_with("nodes/inbounds") => {
+            crate::handlers::nodes::inbound_options(ctx, tenant_id).await
+        }
+
+        // server
+        ("server/status", "GET") => crate::handlers::server::status(ctx).await,
+        ("server/totals", "GET") => {
+            let t = ctx.store.tenant_totals(tenant_id).await?;
+            serde_json::to_value(t).map_err(ApiError::from)
+        }
+
+        // tenancy & billing
+        (r, m) if r.starts_with("tenants") => {
+            crate::handlers::tenants::handle(ctx, r, m, Some(&body)).await
+        }
+        (r, m) if r.starts_with("plans") => {
+            crate::handlers::plans::handle(ctx, r, m, Some(&body)).await
+        }
+        (r, m) if r.starts_with("subscriptions") => {
+            crate::handlers::subscriptions::handle(ctx, r, m, Some(&body)).await
+        }
+        (r, m) if r.starts_with("invoices") => {
+            crate::handlers::invoices::handle(ctx, r, m, Some(&body)).await
+        }
+        (r, m) if r.starts_with("usage") => {
+            crate::handlers::usage::handle(ctx, r, m, Some(&body)).await
+        }
+        (r, m) if r.starts_with("apikeys") => {
+            crate::handlers::apikeys::handle(ctx, r, m, Some(&body)).await
+        }
+
+        // collections
+        (r, m) if r.starts_with("inbounds") => {
+            crate::handlers::inbounds::handle(ctx, r, m, Some(&body)).await
+        }
+        (r, m) if r.starts_with("clients") => {
+            crate::handlers::clients::handle(ctx, r, m, Some(&body)).await
+        }
+        (r, m) if r.starts_with("hosts") => {
+            crate::handlers::hosts::handle(ctx, r, m, Some(&body)).await
+        }
+        (r, m) if r.starts_with("groups") => {
+            crate::handlers::groups::handle(ctx, r, m, Some(&body)).await
+        }
+        (r, m) if r.starts_with("setting") => {
+            crate::handlers::settings::handle(ctx, r, m, Some(&body)).await
+        }
+        (r, m) if r.starts_with("sub/") => {
+            crate::handlers::sub::handle(ctx, r, m, Some(&body)).await
+        }
+
+        _ => Err(ApiError::NotFound),
+    }
+}
+
+fn id_from(route: &str, prefix: &str) -> Result<i64, ApiError> {
+    route
+        .trim_start_matches(prefix)
+        .trim_end_matches('/')
+        .parse()
+        .map_err(|_| ApiError::bad_request("invalid id"))
+}
