@@ -63,6 +63,10 @@ impl HttpTransport for ReqwestTransport {
         Ok((status, bytes))
     }
 
+    async fn sleep_ms(&self, ms: u64) {
+        tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+    }
+
     async fn provider_request(
         &self,
         method: &str,

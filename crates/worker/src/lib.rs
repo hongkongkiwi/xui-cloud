@@ -66,6 +66,12 @@ impl HttpTransport for FetchTransport {
         Ok((status, bytes))
     }
 
+    async fn sleep_ms(&self, ms: u64) {
+        // Workers have a setTimeout-backed async delay; awaiting it yields to
+        // the isolate instead of blocking it.
+        worker::Delay::from(std::time::Duration::from_millis(ms)).await;
+    }
+
     async fn provider_request(
         &self,
         method: &str,

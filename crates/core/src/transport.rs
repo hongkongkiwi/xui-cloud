@@ -49,6 +49,12 @@ pub trait HttpTransport: Send + Sync {
         ))
     }
 
+    /// Async sleep, so polling never blocks a runtime thread.
+    ///
+    /// Workers run single-threaded: a `std::thread::sleep` there freezes the
+    /// whole isolate, so this must be platform-specific.
+    async fn sleep_ms(&self, _ms: u64) {}
+
     /// Provider call that carries `X-Confirm-Delete`, which deletes require.
     async fn provider_request_confirmed(
         &self,

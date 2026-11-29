@@ -140,6 +140,35 @@ pub async fn destroy<T: crate::transport::HttpTransport>(
     }
 }
 
+pub async fn keep_alive<T: crate::transport::HttpTransport>(
+    transport: &T,
+    name: &str,
+    creds: &ProviderCredentials,
+    id: &str,
+    minutes: u32,
+) -> Result<(), ApiError> {
+    match name {
+        "instabox" => instabox::InstaBox::keep_alive_with(transport, creds, id, minutes).await,
+        other => Err(ApiError::bad_request(format!("unknown provider `{other}`"))),
+    }
+}
+
+pub async fn exec<T: crate::transport::HttpTransport>(
+    transport: &T,
+    name: &str,
+    creds: &ProviderCredentials,
+    id: &str,
+    command: &str,
+    timeout_seconds: u32,
+) -> Result<(Option<i64>, String), ApiError> {
+    match name {
+        "instabox" => {
+            instabox::InstaBox::exec_with(transport, creds, id, command, timeout_seconds).await
+        }
+        other => Err(ApiError::bad_request(format!("unknown provider `{other}`"))),
+    }
+}
+
 pub async fn state<T: crate::transport::HttpTransport>(
     transport: &T,
     name: &str,
